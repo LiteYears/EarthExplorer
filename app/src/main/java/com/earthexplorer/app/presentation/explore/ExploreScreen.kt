@@ -1,6 +1,6 @@
 package com.earthexplorer.app.presentation.explore
 
-import android.view.View
+import android.content.Intent
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.compose.animation.AnimatedVisibility
@@ -10,19 +10,22 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -37,7 +40,7 @@ import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -45,6 +48,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -58,7 +62,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -69,6 +75,7 @@ import com.earthexplorer.app.presentation.discovery.DiscoverySheet
 import com.earthexplorer.app.ui.components.ExplorerErrorOverlay
 import com.earthexplorer.app.ui.components.GlassSurface
 import com.earthexplorer.app.ui.theme.AuroraTeal
+import com.earthexplorer.app.ui.theme.AuroraTealContainer
 import com.earthexplorer.app.ui.theme.AuroraTealDeep
 import com.earthexplorer.app.ui.theme.GlassBorder
 import com.earthexplorer.app.ui.theme.GlassDark
@@ -90,6 +97,7 @@ fun ExploreScreen(
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     val view = LocalView.current
     val isLoading by webViewManager.isLoading.collectAsState()
     val progress by webViewManager.progress.collectAsState()
@@ -121,6 +129,37 @@ fun ExploreScreen(
     val currentUrl = snapshot.permalink.ifBlank { snapshot.pageUrl }
     val isCurrentFavorite = currentUrl.isNotBlank() && currentUrl in favoriteUrls
     val canNavigateBack = snapshot.canPrev || canGoBackWeb
+
+    val shareCurrentLocation: () -> Unit = {
+        val shareText = buildString {
+            if (snapshot.address.isNotBlank()) {
+                append(snapshot.address)
+                if (currentUrl.isNotBlank()) append("\n")
+            }
+            if (currentUrl.isNotBlank()) {
+                append(currentUrl)
+            } else {
+                append("https://www.mapcrunch.com/")
+            }
+        }
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_SUBJECT, "Earth Explorer Location")
+            putExtra(Intent.EXTRA_TEXT, shareText)
+        }
+        runCatching {
+            context.startActivity(Intent.createChooser(intent, "Share location"))
+        }.onFailure {
+            viewModel.emitMessage("Unable to open share sheet.")
+        }
+    }
+
+    // Keep Google Street View's bottom compass/zoom positioned cleanly above floating controls
+    LaunchedEffect(isFullscreen, isLoading) {
+        if (!isLoading) {
+            webViewManager.setFullscreenChromeOffset(isFullscreen)
+        }
+    }
 
     // In fullscreen mode, all native UI is hidden; a brief non-intrusive exit chip appears
     // for 2 seconds when entering fullscreen and on edge tap so users never get trapped.
@@ -184,29 +223,29 @@ fun ExploreScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(120.dp)
+                        .height(132.dp)
                         .align(Alignment.TopCenter)
                         .background(
                             Brush.verticalGradient(
-                                listOf(Color.Black.copy(alpha = 0.58f), Color.Transparent)
+                                listOf(Color.Black.copy(alpha = 0.65f), Color.Transparent)
                             )
                         )
                 )
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(210.dp)
+                        .height(250.dp)
                         .align(Alignment.BottomCenter)
                         .background(
                             Brush.verticalGradient(
-                                listOf(Color.Transparent, Color.Black.copy(alpha = 0.70f))
+                                listOf(Color.Transparent, Color.Black.copy(alpha = 0.78f))
                             )
                         )
                 )
             }
         }
 
-        // Top floating navigation & location info
+        // Top floating header: uncluttered brand pill + Discover & Share actions
         AnimatedVisibility(
             visible = !isFullscreen && error == null,
             enter = fadeIn(tween(200)) + slideInVertically(tween(220)) { -it / 2 },
@@ -225,7 +264,6 @@ fun ExploreScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // Brand pill
                     GlassSurface(
                         shape = RoundedCornerShape(22.dp),
                         containerColor = GlassDark,
@@ -252,32 +290,27 @@ fun ExploreScreen(
                                     modifier = Modifier.size(15.dp)
                                 )
                             }
-                            Column {
-                                Text(
-                                    text = "Earth Explorer",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = TextPrimary,
-                                    maxLines = 1
-                                )
-                            }
+                            Text(
+                                text = "Earth Explorer",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = TextPrimary,
+                                maxLines = 1
+                            )
                         }
                     }
 
-                    // Quick top actions: AI Guide + Discover + Settings
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (aiConfig.enabled) {
-                            TopGlassIconButton(
-                                icon = Icons.Rounded.AutoAwesome,
-                                contentDescription = "Explain with AI",
-                                tint = AuroraTeal,
-                                onClick = {
-                                    FeedbackHelper.performSuccess(
-                                        view, settings.hapticFeedback, settings.soundFeedback
-                                    )
-                                    openAiGuide(false)
-                                }
-                            )
-                        }
+                        TopGlassIconButton(
+                            icon = Icons.Rounded.Share,
+                            contentDescription = "Share location",
+                            onClick = {
+                                FeedbackHelper.performTap(
+                                    view, settings.hapticFeedback, settings.soundFeedback
+                                )
+                                shareCurrentLocation()
+                            },
+                            testTag = "share_location_button"
+                        )
                         TopGlassIconButton(
                             icon = Icons.Rounded.Explore,
                             contentDescription = "Discover",
@@ -286,22 +319,13 @@ fun ExploreScreen(
                                     view, settings.hapticFeedback, settings.soundFeedback
                                 )
                                 viewModel.setDiscoverySheetVisible(true)
-                            }
-                        )
-                        TopGlassIconButton(
-                            icon = Icons.Rounded.Settings,
-                            contentDescription = "Settings",
-                            onClick = {
-                                FeedbackHelper.performTap(
-                                    view, settings.hapticFeedback, settings.soundFeedback
-                                )
-                                onOpenSettings()
-                            }
+                            },
+                            testTag = "discover_button"
                         )
                     }
                 }
 
-                // Minimal location chip shown only when MapCrunch exposes real location info
+                // Tappable location chip — opens AI Guide when enabled
                 AnimatedVisibility(
                     visible = snapshot.address.isNotBlank() || !isOnline,
                     enter = fadeIn(tween(180)),
@@ -309,12 +333,18 @@ fun ExploreScreen(
                 ) {
                     GlassSurface(
                         shape = RoundedCornerShape(16.dp),
-                        containerColor = GlassDark.copy(alpha = 0.80f),
+                        containerColor = GlassDark.copy(alpha = 0.86f),
                         borderColor = if (isOnline) GlassBorder else HorizonAmber.copy(alpha = 0.45f)
                     ) {
                         Row(
                             modifier = Modifier
-                                .padding(horizontal = 12.dp, vertical = 7.dp),
+                                .clickable(enabled = isOnline && aiConfig.enabled) {
+                                    FeedbackHelper.performTap(
+                                        view, settings.hapticFeedback, settings.soundFeedback
+                                    )
+                                    openAiGuide(false)
+                                }
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
@@ -333,7 +363,8 @@ fun ExploreScreen(
                                 style = MaterialTheme.typography.bodySmall,
                                 color = TextPrimary,
                                 maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.widthIn(max = 280.dp)
                             )
                         }
                     }
@@ -358,121 +389,179 @@ fun ExploreScreen(
             }
         }
 
-        // Floating bottom exploration control deck (positioned gracefully above the bottom nav bar)
+        // Bottom stack: AI Guide button anchored on the LEFT above the control deck,
+        // both properly cleared above the system nav bar AND floating bottom navigation bar.
         AnimatedVisibility(
             visible = !isFullscreen && error == null,
             enter = fadeIn(tween(200)) + slideInVertically(tween(240)) { it / 2 },
             exit = fadeOut(tween(160)) + slideOutVertically(tween(180)) { it / 2 },
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(bottom = 96.dp, start = 16.dp, end = 16.dp)
+                .navigationBarsPadding()
+                .padding(start = 16.dp, end = 16.dp, bottom = 86.dp)
         ) {
-            GlassSurface(
+            Column(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(28.dp),
-                containerColor = GlassDark.copy(alpha = 0.88f),
-                borderColor = GlassBorder
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 10.dp, vertical = 9.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    ControlIconButton(
-                        icon = Icons.AutoMirrored.Rounded.ArrowBack,
-                        contentDescription = "Previous location",
-                        enabled = canNavigateBack,
-                        tint = if (canNavigateBack) TextPrimary else TextSecondary.copy(alpha = 0.4f),
-                        onClick = {
-                            FeedbackHelper.performTap(
-                                view, settings.hapticFeedback, settings.soundFeedback
-                            )
-                            webViewManager.goBack()
-                        }
-                    )
-
-                    ControlIconButton(
-                        icon = Icons.Rounded.Refresh,
-                        contentDescription = "Refresh",
-                        enabled = true,
-                        tint = TextPrimary,
-                        onClick = {
-                            FeedbackHelper.performTap(
-                                view, settings.hapticFeedback, settings.soundFeedback
-                            )
-                            webViewManager.reload()
-                        }
-                    )
-
-                    // Primary hero RANDOM action
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(20.dp))
-                            .background(
-                                Brush.horizontalGradient(listOf(AuroraTeal, AuroraTealDeep))
-                            )
-                            .clickable {
-                                FeedbackHelper.performSuccess(
-                                    view, settings.hapticFeedback, settings.soundFeedback
-                                )
-                                webViewManager.triggerRandom()
-                            }
-                            .padding(horizontal = 20.dp, vertical = 12.dp),
-                        contentAlignment = Alignment.Center
+                if (aiConfig.enabled) {
+                    GlassSurface(
+                        shape = RoundedCornerShape(24.dp),
+                        containerColor = GlassDark.copy(alpha = 0.92f),
+                        borderColor = AuroraTeal.copy(alpha = 0.50f),
+                        modifier = Modifier.align(Alignment.Start)
                     ) {
                         Row(
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .clip(RoundedCornerShape(24.dp))
+                                .clickable {
+                                    FeedbackHelper.performSuccess(
+                                        view, settings.hapticFeedback, settings.soundFeedback
+                                    )
+                                    openAiGuide(false)
+                                }
+                                .padding(horizontal = 16.dp, vertical = 10.dp)
+                                .testTag("ai_guide_button"),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            if (snapshot.isBusy) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(18.dp),
-                                    color = TextOnAccent,
-                                    strokeWidth = 2.dp
-                                )
-                            } else {
+                            Box(
+                                modifier = Modifier
+                                    .size(26.dp)
+                                    .background(AuroraTealContainer, CircleShape)
+                                    .border(1.dp, AuroraTeal.copy(alpha = 0.45f), CircleShape),
+                                contentAlignment = Alignment.Center
+                            ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.Casino,
-                                    contentDescription = "Random location",
-                                    tint = TextOnAccent,
-                                    modifier = Modifier.size(19.dp)
+                                    imageVector = Icons.Rounded.AutoAwesome,
+                                    contentDescription = "Explain with AI",
+                                    tint = AuroraTeal,
+                                    modifier = Modifier.size(16.dp)
                                 )
                             }
                             Text(
-                                text = "RANDOM",
+                                text = "AI Guide",
                                 style = MaterialTheme.typography.labelLarge,
-                                color = TextOnAccent
+                                color = TextPrimary
                             )
                         }
                     }
+                }
 
-                    ControlIconButton(
-                        icon = if (isCurrentFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                        contentDescription = if (isCurrentFavorite) "Remove favorite" else "Save favorite",
-                        enabled = true,
-                        tint = if (isCurrentFavorite) HorizonAmber else TextPrimary,
-                        onClick = {
-                            FeedbackHelper.performSuccess(
-                                view, settings.hapticFeedback, settings.soundFeedback
-                            )
-                            viewModel.toggleFavorite(snapshot)
-                        }
-                    )
+                GlassSurface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(28.dp),
+                    containerColor = GlassDark.copy(alpha = 0.92f),
+                    borderColor = GlassBorder
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 8.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        ControlIconButton(
+                            icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = "Previous location",
+                            enabled = canNavigateBack,
+                            tint = if (canNavigateBack) TextPrimary else TextSecondary.copy(alpha = 0.4f),
+                            onClick = {
+                                FeedbackHelper.performTap(
+                                    view, settings.hapticFeedback, settings.soundFeedback
+                                )
+                                webViewManager.goBack()
+                            },
+                            testTag = "prev_location_button"
+                        )
 
-                    ControlIconButton(
-                        icon = Icons.Rounded.Fullscreen,
-                        contentDescription = "Enter fullscreen",
-                        enabled = true,
-                        tint = TextPrimary,
-                        onClick = {
-                            FeedbackHelper.performTap(
-                                view, settings.hapticFeedback, settings.soundFeedback
-                            )
-                            viewModel.setFullscreen(true)
+                        ControlIconButton(
+                            icon = Icons.Rounded.Refresh,
+                            contentDescription = "Refresh",
+                            enabled = true,
+                            tint = TextPrimary,
+                            onClick = {
+                                FeedbackHelper.performTap(
+                                    view, settings.hapticFeedback, settings.soundFeedback
+                                )
+                                webViewManager.reload()
+                            },
+                            testTag = "refresh_location_button"
+                        )
+
+                        // Primary hero RANDOM action
+                        Box(
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .clip(RoundedCornerShape(20.dp))
+                                .background(
+                                    Brush.horizontalGradient(listOf(AuroraTeal, AuroraTealDeep))
+                                )
+                                .clickable {
+                                    FeedbackHelper.performSuccess(
+                                        view, settings.hapticFeedback, settings.soundFeedback
+                                    )
+                                    webViewManager.triggerRandom()
+                                }
+                                .padding(horizontal = 20.dp, vertical = 12.dp)
+                                .testTag("random_location_button"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                if (snapshot.isBusy) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(18.dp),
+                                        color = TextOnAccent,
+                                        strokeWidth = 2.dp
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Casino,
+                                        contentDescription = "Random location",
+                                        tint = TextOnAccent,
+                                        modifier = Modifier.size(19.dp)
+                                    )
+                                }
+                                Text(
+                                    text = "RANDOM",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = TextOnAccent
+                                )
+                            }
                         }
-                    )
+
+                        ControlIconButton(
+                            icon = if (isCurrentFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                            contentDescription = if (isCurrentFavorite) "Remove favorite" else "Save favorite",
+                            enabled = true,
+                            tint = if (isCurrentFavorite) HorizonAmber else TextPrimary,
+                            onClick = {
+                                FeedbackHelper.performSuccess(
+                                    view, settings.hapticFeedback, settings.soundFeedback
+                                )
+                                viewModel.toggleFavorite(snapshot)
+                            },
+                            testTag = "toggle_favorite_button"
+                        )
+
+                        ControlIconButton(
+                            icon = Icons.Rounded.Fullscreen,
+                            contentDescription = "Enter fullscreen",
+                            enabled = true,
+                            tint = TextPrimary,
+                            onClick = {
+                                FeedbackHelper.performTap(
+                                    view, settings.hapticFeedback, settings.soundFeedback
+                                )
+                                viewModel.setFullscreen(true)
+                            },
+                            testTag = "enter_fullscreen_button"
+                        )
+                    }
                 }
             }
         }
@@ -482,10 +571,11 @@ fun ExploreScreen(
             Box(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
+                    .statusBarsPadding()
                     .padding(12.dp)
                     .size(56.dp)
                     .clickable(
-                        interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                        interactionSource = remember { MutableInteractionSource() },
                         indication = null
                     ) {
                         showFullscreenExitHint = !showFullscreenExitHint
@@ -497,22 +587,25 @@ fun ExploreScreen(
                 exit = fadeOut(tween(300)),
                 modifier = Modifier
                     .align(Alignment.TopEnd)
+                    .statusBarsPadding()
                     .padding(16.dp)
             ) {
                 GlassSurface(
                     shape = CircleShape,
-                    containerColor = GlassDark.copy(alpha = 0.85f),
+                    containerColor = GlassDark.copy(alpha = 0.88f),
                     borderColor = GlassBorder
                 ) {
                     Row(
                         modifier = Modifier
+                            .heightIn(min = 48.dp)
                             .clickable {
                                 FeedbackHelper.performTap(
                                     view, settings.hapticFeedback, settings.soundFeedback
                                 )
                                 viewModel.setFullscreen(false)
                             }
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                            .padding(horizontal = 14.dp, vertical = 10.dp)
+                            .testTag("exit_fullscreen_button"),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
@@ -637,7 +730,8 @@ fun ExploreScreen(
                 onRegenerate = { openAiGuide(true) },
                 onAskFollowUp = { q -> viewModel.askAiFollowUp(q) },
                 onOpenSettings = onOpenSettings,
-                onCopied = { viewModel.emitMessage("Explanation copied to clipboard") }
+                onCopied = { viewModel.emitMessage("Explanation copied to clipboard") },
+                onErrorNotice = { msg -> viewModel.emitMessage(msg) }
             )
         }
     }
@@ -648,6 +742,7 @@ private fun TopGlassIconButton(
     icon: ImageVector,
     contentDescription: String,
     tint: Color = TextPrimary,
+    testTag: String,
     onClick: () -> Unit
 ) {
     GlassSurface(
@@ -657,8 +752,10 @@ private fun TopGlassIconButton(
     ) {
         Box(
             modifier = Modifier
-                .size(42.dp)
-                .clickable(onClick = onClick),
+                .minimumInteractiveComponentSize()
+                .size(44.dp)
+                .clickable(onClick = onClick)
+                .testTag(testTag),
             contentAlignment = Alignment.Center
         ) {
             Icon(
@@ -677,13 +774,16 @@ private fun ControlIconButton(
     contentDescription: String,
     enabled: Boolean,
     tint: Color,
+    testTag: String,
     onClick: () -> Unit
 ) {
     Box(
         modifier = Modifier
-            .size(44.dp)
+            .minimumInteractiveComponentSize()
+            .size(48.dp)
             .clip(CircleShape)
-            .clickable(enabled = enabled, onClick = onClick),
+            .clickable(enabled = enabled, onClick = onClick)
+            .testTag(testTag),
         contentAlignment = Alignment.Center
     ) {
         Icon(

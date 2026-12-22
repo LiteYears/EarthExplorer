@@ -384,4 +384,72 @@ object MapCrunchScripts {
             }
         })();
     """
+
+    /**
+     * Injects a lightweight stylesheet that makes #pano fill the viewport so MapCrunch's
+     * duplicate top header/share/logo chrome sits visually behind Street View without
+     * breaking DOM visibility checks (offsetParent/display) used by our snapshot reader.
+     * Also keeps Google Street View's attribution and compass visible above native bottom bars.
+     */
+    const val INJECT_CLEAN_CHROME: String = """
+        (function() {
+            try {
+                var styleId = 'ee-clean-chrome-style';
+                var existing = document.getElementById(styleId);
+                if (!existing) {
+                    existing = document.createElement('style');
+                    existing.id = styleId;
+                    existing.textContent = [
+                        'html, body { margin: 0 !important; padding: 0 !important; overflow: hidden !important; background: #000 !important; width: 100% !important; height: 100% !important; }',
+                        '#pano { position: fixed !important; inset: 0 !important; top: 0 !important; left: 0 !important; right: 0 !important; bottom: 0 !important; width: 100vw !important; height: 100vh !important; z-index: 20 !important; }',
+                        '#pano .gm-bundled-control-on-bottom { margin-bottom: var(--ee-bottom-offset, 200px) !important; margin-right: 10px !important; transition: margin-bottom 220ms ease !important; }',
+                        '#pano .gmnoprint.gm-style-cc, #pano .gm-style-cc { margin-bottom: var(--ee-cc-offset, 0px) !important; }',
+                        '#pano a[href^="https://maps.google.com/maps"] { margin-bottom: var(--ee-cc-offset, 0px) !important; }',
+                        'body.ee-options-open #options, body.ee-options-open #options-menu, body.ee-options-open #options-panel { position: fixed !important; top: 88px !important; left: 12px !important; right: 12px !important; max-height: 68vh !important; overflow-y: auto !important; z-index: 9999 !important; box-shadow: 0 18px 42px rgba(0,0,0,0.65) !important; border-radius: 16px !important; }',
+                        'body.ee-options-open #options-button { position: fixed !important; top: 44px !important; right: 16px !important; z-index: 10000 !important; }'
+                    ].join('\n');
+                    (document.head || document.documentElement).appendChild(existing);
+                }
+                document.documentElement.style.setProperty('--ee-bottom-offset', '210px');
+                document.documentElement.style.setProperty('--ee-cc-offset', '0px');
+                return 'ok';
+            } catch (err) {
+                return 'error';
+            }
+        })();
+    """
+
+    /**
+     * Adjusts Google Street View's bottom-right compass/zoom clearance dynamically
+     * when toggling between normal and fullscreen exploration modes.
+     */
+    fun setBottomControlOffset(bottomOffsetPx: Int): String = """
+        (function() {
+            try {
+                document.documentElement.style.setProperty('--ee-bottom-offset', '${bottomOffsetPx}px');
+                return 'ok';
+            } catch (err) {
+                return 'error';
+            }
+        })();
+    """.trimIndent()
+
+    /**
+     * Marks MapCrunch's native options drawer as elevated above #pano when explicitly opened.
+     */
+    const val TOGGLE_SITE_OPTIONS_WITH_OVERLAY: String = """
+        (function() {
+            try {
+                var btn = document.getElementById('options-button');
+                if (btn) {
+                    document.body.classList.toggle('ee-options-open');
+                    btn.click();
+                    return 'clicked';
+                }
+                return 'unavailable';
+            } catch (err) {
+                return 'unavailable';
+            }
+        })();
+    """
 }

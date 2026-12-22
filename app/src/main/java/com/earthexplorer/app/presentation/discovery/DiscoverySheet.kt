@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -111,7 +112,8 @@ fun DiscoverySheet(
         LazyColumn(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(max = 640.dp),
+                .heightIn(max = 660.dp)
+                .navigationBarsPadding(),
             contentPadding = PaddingValues(horizontal = 20.dp, vertical = 6.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp)
         ) {
@@ -445,6 +447,7 @@ private fun ModeChip(
 ) {
     Column(
         modifier = modifier
+            .heightIn(min = 52.dp)
             .clip(RoundedCornerShape(14.dp))
             .background(if (active) AuroraTealContainer else SurfaceElevated)
             .border(
@@ -542,6 +545,7 @@ private fun CountryPillCard(
 ) {
     Row(
         modifier = modifier
+            .heightIn(min = 48.dp)
             .clip(RoundedCornerShape(14.dp))
             .background(if (active) AuroraTealContainer else SurfaceElevated)
             .border(

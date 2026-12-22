@@ -18,13 +18,16 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.earthexplorer.app.ui.components.GlassSurface
 import com.earthexplorer.app.ui.theme.AuroraTeal
@@ -36,12 +39,28 @@ import com.earthexplorer.app.ui.theme.TextSecondary
 @Composable
 fun EarthBottomBar(
     currentRoute: String,
+    solidBacking: Boolean,
     onNavigate: (Screen) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val bgColor = MaterialTheme.colorScheme.background
     Box(
         modifier = modifier
             .fillMaxWidth()
+            .then(
+                if (solidBacking) {
+                    Modifier.background(
+                        Brush.verticalGradient(
+                            0.0f to Color.Transparent,
+                            0.28f to bgColor.copy(alpha = 0.88f),
+                            0.60f to bgColor.copy(alpha = 0.98f),
+                            1.0f to bgColor
+                        )
+                    )
+                } else {
+                    Modifier
+                }
+            )
             .navigationBarsPadding()
             .padding(horizontal = 16.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center
@@ -49,7 +68,7 @@ fun EarthBottomBar(
         GlassSurface(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(26.dp),
-            containerColor = GlassDeep.copy(alpha = 0.90f),
+            containerColor = GlassDeep.copy(alpha = 0.94f),
             borderColor = GlassBorder
         ) {
             Row(
@@ -79,9 +98,10 @@ fun EarthBottomBar(
                             .clip(RoundedCornerShape(18.dp))
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() },
-                                indication = null
+                                indication = ripple(color = AuroraTeal.copy(alpha = 0.25f))
                             ) { onNavigate(screen) }
-                            .padding(vertical = 6.dp),
+                            .padding(vertical = 6.dp)
+                            .testTag("nav_${screen.route}"),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(3.dp)
                     ) {

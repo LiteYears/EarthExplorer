@@ -1,5 +1,6 @@
 package com.earthexplorer.app.favorites
 
+import android.content.Intent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -9,9 +10,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -20,13 +24,13 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -42,6 +46,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.earthexplorer.app.data.CountryCatalog
@@ -67,6 +72,8 @@ fun FavoritesScreen(
     modifier: Modifier = Modifier
 ) {
     val state by viewModel.uiState.collectAsState()
+    val context = LocalContext.current
+    val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     var showClearDialog by remember { mutableStateOf(false) }
 
     Column(
@@ -103,7 +110,7 @@ fun FavoritesScreen(
                 IconButton(
                     onClick = { showClearDialog = true },
                     modifier = Modifier
-                        .size(42.dp)
+                        .size(48.dp)
                         .clip(CircleShape)
                         .background(SurfaceObsidian)
                         .border(1.dp, GlassBorder, CircleShape)
@@ -111,7 +118,8 @@ fun FavoritesScreen(
                     Icon(
                         imageVector = Icons.Rounded.DeleteSweep,
                         contentDescription = "Clear all favorites",
-                        tint = SoftCoral
+                        tint = SoftCoral,
+                        modifier = Modifier.size(22.dp)
                     )
                 }
             }
@@ -180,7 +188,7 @@ fun FavoritesScreen(
                         start = 20.dp,
                         end = 20.dp,
                         top = 2.dp,
-                        bottom = 110.dp
+                        bottom = 112.dp + navBarBottom
                     ),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
@@ -188,6 +196,16 @@ fun FavoritesScreen(
                         FavoriteCard(
                             entry = entry,
                             onOpen = { onOpenLocation(entry.url) },
+                            onShare = {
+                                val intent = Intent(Intent.ACTION_SEND).apply {
+                                    type = "text/plain"
+                                    putExtra(Intent.EXTRA_SUBJECT, entry.title)
+                                    putExtra(Intent.EXTRA_TEXT, "${entry.title}\n${entry.url}")
+                                }
+                                runCatching {
+                                    context.startActivity(Intent.createChooser(intent, "Share location"))
+                                }
+                            },
                             onRemove = { viewModel.removeFavorite(entry.url) }
                         )
                     }
@@ -214,6 +232,7 @@ fun FavoritesScreen(
 private fun FavoriteCard(
     entry: LocationEntry,
     onOpen: () -> Unit,
+    onShare: () -> Unit,
     onRemove: () -> Unit
 ) {
     val country = remember(entry.countryCode) { CountryCatalog.findByCode(entry.countryCode) }
@@ -224,7 +243,7 @@ private fun FavoriteCard(
             .background(SurfaceObsidian)
             .border(1.dp, GlassBorder, RoundedCornerShape(20.dp))
             .clickable(onClick = onOpen)
-            .padding(14.dp),
+            .padding(start = 14.dp, top = 12.dp, bottom = 12.dp, end = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -276,15 +295,15 @@ private fun FavoriteCard(
         }
 
         Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onOpen, modifier = Modifier.size(38.dp)) {
+            IconButton(onClick = onShare) {
                 Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
-                    contentDescription = "Open location",
+                    imageVector = Icons.Rounded.Share,
+                    contentDescription = "Share location",
                     tint = AuroraTeal,
-                    modifier = Modifier.size(18.dp)
+                    modifier = Modifier.size(19.dp)
                 )
             }
-            IconButton(onClick = onRemove, modifier = Modifier.size(38.dp)) {
+            IconButton(onClick = onRemove) {
                 Icon(
                     imageVector = Icons.Rounded.DeleteOutline,
                     contentDescription = "Remove favorite",

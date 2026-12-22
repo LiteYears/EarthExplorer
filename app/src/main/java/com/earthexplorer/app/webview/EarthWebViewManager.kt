@@ -191,9 +191,14 @@ class EarthWebViewManager(
             if (!url.isNullOrBlank()) {
                 _snapshot.value = _snapshot.value.copy(pageUrl = url)
             }
+            injectCleanChrome()
             refreshSnapshot(recordVisit = true)
             // Schedule a follow-up snapshot so MapCrunch's async Street View init populates #address / #link
-            mainHandler.postDelayed({ refreshSnapshot(recordVisit = true) }, 1800L)
+            mainHandler.postDelayed({
+                injectCleanChrome()
+                refreshSnapshot(recordVisit = true)
+            }, 1200L)
+            mainHandler.postDelayed({ refreshSnapshot(recordVisit = true) }, 2400L)
         }
 
         override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
@@ -433,11 +438,24 @@ class EarthWebViewManager(
     }
 
     fun toggleSiteOptions() {
-        webView?.evaluateJavascript(MapCrunchScripts.TOGGLE_SITE_OPTIONS) { raw ->
+        webView?.evaluateJavascript(MapCrunchScripts.TOGGLE_SITE_OPTIONS_WITH_OVERLAY) { raw ->
             if (raw?.trim('"') != "clicked") {
                 onFallbackNotice("MapCrunch options are still loading.")
             }
         }
+    }
+
+    fun injectCleanChrome() {
+        val target = webView ?: return
+        val currentUrl = target.url.orEmpty()
+        val host = runCatching { Uri.parse(currentUrl).host }.getOrNull()
+        if (!MapCrunchUrlValidator.isMapCrunchHost(host)) return
+        target.evaluateJavascript(MapCrunchScripts.INJECT_CLEAN_CHROME, null)
+    }
+
+    fun setFullscreenChromeOffset(isFullscreen: Boolean) {
+        val offsetPx = if (isFullscreen) 18 else 210
+        webView?.evaluateJavascript(MapCrunchScripts.setBottomControlOffset(offsetPx), null)
     }
 
     fun toggleOption(elementId: String) {

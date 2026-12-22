@@ -1,5 +1,7 @@
 package com.earthexplorer.app.ai
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -15,6 +17,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -30,12 +33,16 @@ import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Copyright
 import androidx.compose.material.icons.rounded.LocationOn
+import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -60,6 +67,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -86,7 +94,7 @@ import com.earthexplorer.app.ui.theme.TextPrimary
 import com.earthexplorer.app.ui.theme.TextSecondary
 import com.earthexplorer.app.ui.theme.TextTertiary
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun AiGuideSheet(
     config: AiConfig,
@@ -98,12 +106,34 @@ fun AiGuideSheet(
     onRegenerate: () -> Unit,
     onAskFollowUp: (String) -> Unit,
     onOpenSettings: () -> Unit,
-    onCopied: () -> Unit
+    onCopied: () -> Unit,
+    onErrorNotice: (String) -> Unit = {}
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val context = LocalContext.current
     @Suppress("DEPRECATION")
     val clipboard = LocalClipboardManager.current
     var followUpText by remember { mutableStateOf("") }
+
+    val openInMaps: (() -> Unit)? = if (!metadata.isStealth && (metadata.hasCoordinates || metadata.address.isNotBlank())) {
+        {
+            val query = if (metadata.hasCoordinates) {
+                "${metadata.latitude},${metadata.longitude}"
+            } else {
+                metadata.address
+            }
+            val uri = Uri.parse(
+                "https://www.google.com/maps/search/?api=1&query=${Uri.encode(query)}"
+            )
+            runCatching {
+                context.startActivity(Intent(Intent.ACTION_VIEW, uri))
+            }.onFailure {
+                onErrorNotice("No maps app available to open this location.")
+            }
+        }
+    } else {
+        null
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -115,7 +145,8 @@ fun AiGuideSheet(
         LazyColumn(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(max = 660.dp),
+                .heightIn(max = 680.dp)
+                .navigationBarsPadding(),
             contentPadding = PaddingValues(horizontal = 20.dp, vertical = 6.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
@@ -168,6 +199,36 @@ fun AiGuideSheet(
                         if (status is AiGuideUiStatus.Success) {
                             IconButton(
                                 onClick = {
+                                    val shareBody = buildString {
+                                        append(metadata.displayPlace)
+                                        append("\n\n")
+                                        append(status.response.content)
+                                        if (metadata.effectiveUrl.isNotBlank()) {
+                                            append("\n\n")
+                                            append(metadata.effectiveUrl)
+                                        }
+                                    }
+                                    val intent = Intent(Intent.ACTION_SEND).apply {
+                                        type = "text/plain"
+                                        putExtra(Intent.EXTRA_SUBJECT, metadata.displayPlace)
+                                        putExtra(Intent.EXTRA_TEXT, shareBody)
+                                    }
+                                    runCatching {
+                                        context.startActivity(Intent.createChooser(intent, "Share location guide"))
+                                    }.onFailure {
+                                        onErrorNotice("Unable to open share sheet.")
+                                    }
+                                }
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Share,
+                                    contentDescription = "Share explanation",
+                                    tint = TextSecondary,
+                                    modifier = Modifier.size(19.dp)
+                                )
+                            }
+                            IconButton(
+                                onClick = {
                                     clipboard.setText(AnnotatedString(status.response.content))
                                     onCopied()
                                 }
@@ -207,7 +268,10 @@ fun AiGuideSheet(
 
             // Real extracted metadata card
             item {
-                MetadataSummaryCard(metadata = metadata)
+                MetadataSummaryCard(
+                    metadata = metadata,
+                    onOpenInMaps = openInMaps
+                )
             }
 
             // Main status content
@@ -304,8 +368,42 @@ fun AiGuideSheet(
                 }
             }
 
-            // Follow-up input box when initial explanation succeeded
+            // Quick follow-up chips + input box when initial explanation succeeded
             if (status is AiGuideUiStatus.Success) {
+                if (followUps.isEmpty() && !isAskingFollowUp) {
+                    item {
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            listOf(
+                                "Local food & cafés" to "What traditional food, dishes, or café culture is this area known for?",
+                                "History" to "Share a brief, fascinating history of this place.",
+                                "Best season" to "When is the best time of year to visit and what is the typical climate?",
+                                "Nearby gems" to "What notable landmarks or natural spots are nearby?"
+                            ).forEach { (chipLabel, prompt) ->
+                                AssistChip(
+                                    onClick = { onAskFollowUp(prompt) },
+                                    label = {
+                                        Text(
+                                            text = chipLabel,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = TextPrimary
+                                        )
+                                    },
+                                    colors = AssistChipDefaults.assistChipColors(
+                                        containerColor = SurfaceElevated
+                                    ),
+                                    border = AssistChipDefaults.assistChipBorder(
+                                        enabled = true,
+                                        borderColor = GlassBorder
+                                    )
+                                )
+                            }
+                        }
+                    }
+                }
                 item {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -362,7 +460,10 @@ fun AiGuideSheet(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun MetadataSummaryCard(metadata: ViewMetadata) {
+private fun MetadataSummaryCard(
+    metadata: ViewMetadata,
+    onOpenInMaps: (() -> Unit)?
+) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -373,21 +474,51 @@ private fun MetadataSummaryCard(metadata: ViewMetadata) {
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Row(
+            modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Icon(
-                imageVector = Icons.Rounded.LocationOn,
-                contentDescription = null,
-                tint = AuroraTeal,
-                modifier = Modifier.size(16.dp)
-            )
-            Text(
-                text = if (metadata.isStealth) "Stealth mode active" else metadata.displayPlace,
-                style = MaterialTheme.typography.titleSmall,
-                color = TextPrimary,
-                maxLines = 2
-            )
+            Row(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.LocationOn,
+                    contentDescription = null,
+                    tint = AuroraTeal,
+                    modifier = Modifier.size(16.dp)
+                )
+                Text(
+                    text = if (metadata.isStealth) "Stealth mode active" else metadata.displayPlace,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = TextPrimary,
+                    maxLines = 2
+                )
+            }
+            if (onOpenInMaps != null) {
+                Row(
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable(onClick = onOpenInMaps)
+                        .padding(horizontal = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Map,
+                        contentDescription = "Open in Maps",
+                        tint = AuroraTeal,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = "Maps",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = AuroraTeal
+                    )
+                }
+            }
         }
 
         AnimatedVisibility(visible = metadata.isStealth) {

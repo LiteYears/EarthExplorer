@@ -49,6 +49,15 @@ class SettingsViewModel(
     private val _aiTestResult = MutableStateFlow<AiTestResult?>(null)
     val aiTestResult: StateFlow<AiTestResult?> = _aiTestResult.asStateFlow()
 
+    private val _isFetchingModels = MutableStateFlow(false)
+    val isFetchingModels: StateFlow<Boolean> = _isFetchingModels.asStateFlow()
+
+    private val _fetchedModels = MutableStateFlow<List<String>>(emptyList())
+    val fetchedModels: StateFlow<List<String>> = _fetchedModels.asStateFlow()
+
+    private val _modelsFetchError = MutableStateFlow<String?>(null)
+    val modelsFetchError: StateFlow<String?> = _modelsFetchError.asStateFlow()
+
     fun setAmoledTheme(enabled: Boolean) {
         viewModelScope.launch { settingsRepository.setAmoledTheme(enabled) }
     }
@@ -79,16 +88,21 @@ class SettingsViewModel(
 
     fun selectAiPreset(preset: AiProviderPreset) {
         _aiTestResult.value = null
+        _fetchedModels.value = emptyList()
+        _modelsFetchError.value = null
         viewModelScope.launch { aiConfigRepository.selectPreset(preset) }
     }
 
     fun setAiBaseUrl(url: String) {
         _aiTestResult.value = null
+        _fetchedModels.value = emptyList()
+        _modelsFetchError.value = null
         viewModelScope.launch { aiConfigRepository.setBaseUrl(url) }
     }
 
     fun setAiApiKey(key: String) {
         _aiTestResult.value = null
+        _modelsFetchError.value = null
         viewModelScope.launch { aiConfigRepository.setApiKey(key) }
     }
 
@@ -103,6 +117,8 @@ class SettingsViewModel(
 
     fun clearAiApiKey() {
         _aiTestResult.value = null
+        _fetchedModels.value = emptyList()
+        _modelsFetchError.value = null
         viewModelScope.launch {
             aiConfigRepository.clearApiKey()
             _events.tryEmit("API key removed from device")
@@ -120,6 +136,27 @@ class SettingsViewModel(
             _isTestingAi.value = false
         }
     }
+
+    fun fetchAiModels() {
+        val current = aiConfig.value
+        if (_isFetchingModels.value) return
+        _isFetchingModels.value = true
+        _modelsFetchError.value = null
+        viewModelScope.launch {
+            aiClient.fetchModels(current).fold(
+                onSuccess = { models ->
+                    _fetchedModels.value = models
+                    _events.tryEmit("Loaded ${models.size} models from endpoint")
+                },
+                onFailure = { error ->
+                    _modelsFetchError.value = error.message ?: "Unable to fetch models."
+                }
+            )
+            _isFetchingModels.value = false
+        }
+    }
+
+    fun previewResolvedEndpoint(baseUrl: String): String? = aiClient.resolveEndpoint(baseUrl)
 
     fun clearHistory() {
         viewModelScope.launch {

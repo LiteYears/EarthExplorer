@@ -74,9 +74,14 @@ data class AiConfig(
 ) {
     val isConfigured: Boolean
         get() = baseUrl.isNotBlank() &&
-            baseUrl.startsWith("https://", ignoreCase = true) &&
+            baseUrl.trim().startsWith("https://", ignoreCase = true) &&
             apiKey.isNotBlank() &&
             model.isNotBlank()
+
+    val canFetchModels: Boolean
+        get() = baseUrl.isNotBlank() &&
+            baseUrl.trim().startsWith("https://", ignoreCase = true) &&
+            apiKey.isNotBlank()
 
     companion object {
         val supportedLanguages: List<String> = listOf("English", "Français", "العربية", "Español", "Deutsch")

@@ -6,18 +6,24 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -27,6 +33,8 @@ import androidx.compose.material.icons.rounded.Brightness2
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.CleaningServices
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Fullscreen
@@ -35,10 +43,12 @@ import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.NetworkCheck
 import androidx.compose.material.icons.rounded.PrivacyTip
 import androidx.compose.material.icons.rounded.ScreenRotation
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Vibration
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -54,6 +64,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -66,14 +77,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.earthexplorer.app.BuildConfig
 import com.earthexplorer.app.R
 import com.earthexplorer.app.domain.model.AiConfig
 import com.earthexplorer.app.domain.model.AiProviderPreset
+import com.earthexplorer.app.domain.model.AiTestResult
 import com.earthexplorer.app.ui.components.ConfirmActionDialog
 import com.earthexplorer.app.ui.theme.AuroraTeal
 import com.earthexplorer.app.ui.theme.AuroraTealContainer
@@ -99,18 +113,36 @@ fun SettingsScreen(
     val aiConfig by viewModel.aiConfig.collectAsState()
     val isTestingAi by viewModel.isTestingAi.collectAsState()
     val aiTestResult by viewModel.aiTestResult.collectAsState()
+    val isFetchingModels by viewModel.isFetchingModels.collectAsState()
+    val fetchedModels by viewModel.fetchedModels.collectAsState()
+    val modelsFetchError by viewModel.modelsFetchError.collectAsState()
 
     var confirmClearBrowsing by remember { mutableStateOf(false) }
     var confirmClearHistory by remember { mutableStateOf(false) }
     var confirmClearFavorites by remember { mutableStateOf(false) }
+    var showModelPicker by remember { mutableStateOf(false) }
+
+    LaunchedEffect(fetchedModels) {
+        if (fetchedModels.isNotEmpty()) {
+            showModelPicker = true
+        }
+    }
+
+    val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
     Column(
         modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
-            .statusBarsPadding()
+            .statusBarsPadding(),
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp)) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = 680.dp)
+                .padding(horizontal = 20.dp, vertical = 16.dp)
+        ) {
             Text(
                 text = "Settings",
                 style = MaterialTheme.typography.displaySmall,
@@ -124,8 +156,14 @@ fun SettingsScreen(
         }
 
         LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 110.dp),
+            modifier = Modifier
+                .fillMaxSize()
+                .widthIn(max = 680.dp),
+            contentPadding = PaddingValues(
+                start = 20.dp,
+                end = 20.dp,
+                bottom = 112.dp + navBarBottom
+            ),
             verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
             item {
@@ -133,7 +171,11 @@ fun SettingsScreen(
                     ToggleRow(
                         icon = Icons.Rounded.AutoAwesome,
                         title = "Enable AI Location Guide",
-                        subtitle = "Explain location, culture & metadata using your API key",
+                        subtitle = if (aiConfig.isConfigured) {
+                            "${aiConfig.provider.displayName} · Ready"
+                        } else {
+                            "Explain location, culture & metadata using your API key"
+                        },
                         checked = aiConfig.enabled,
                         onCheckedChange = viewModel::setAiEnabled
                     )
@@ -141,15 +183,27 @@ fun SettingsScreen(
                         GroupDivider()
                         AiConfigPanel(
                             config = aiConfig,
+                            resolvedEndpoint = viewModel.previewResolvedEndpoint(aiConfig.baseUrl),
                             isTesting = isTestingAi,
                             testResult = aiTestResult,
+                            isFetchingModels = isFetchingModels,
+                            fetchedModelCount = fetchedModels.size,
+                            modelsFetchError = modelsFetchError,
                             onSelectPreset = viewModel::selectAiPreset,
                             onBaseUrlChange = viewModel::setAiBaseUrl,
                             onApiKeyChange = viewModel::setAiApiKey,
                             onModelChange = viewModel::setAiModel,
                             onLanguageChange = viewModel::setAiLanguage,
                             onClearKey = viewModel::clearAiApiKey,
-                            onTestConnection = viewModel::testAiConnection
+                            onTestConnection = viewModel::testAiConnection,
+                            onFetchModels = {
+                                if (fetchedModels.isNotEmpty()) {
+                                    showModelPicker = true
+                                } else {
+                                    viewModel.fetchAiModels()
+                                }
+                            },
+                            onRefreshModels = viewModel::fetchAiModels
                         )
                     }
                 }
@@ -264,6 +318,22 @@ fun SettingsScreen(
         }
     }
 
+    if (showModelPicker && fetchedModels.isNotEmpty()) {
+        ModelPickerDialog(
+            models = fetchedModels,
+            selectedModel = aiConfig.model,
+            onSelect = { modelId ->
+                viewModel.setAiModel(modelId)
+                showModelPicker = false
+            },
+            onRefresh = {
+                showModelPicker = false
+                viewModel.fetchAiModels()
+            },
+            onDismiss = { showModelPicker = false }
+        )
+    }
+
     if (confirmClearBrowsing) {
         ConfirmActionDialog(
             title = "Clear browsing data?",
@@ -305,18 +375,25 @@ fun SettingsScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AiConfigPanel(
     config: AiConfig,
+    resolvedEndpoint: String?,
     isTesting: Boolean,
-    testResult: com.earthexplorer.app.domain.model.AiTestResult?,
+    testResult: AiTestResult?,
+    isFetchingModels: Boolean,
+    fetchedModelCount: Int,
+    modelsFetchError: String?,
     onSelectPreset: (AiProviderPreset) -> Unit,
     onBaseUrlChange: (String) -> Unit,
     onApiKeyChange: (String) -> Unit,
     onModelChange: (String) -> Unit,
     onLanguageChange: (String) -> Unit,
     onClearKey: () -> Unit,
-    onTestConnection: () -> Unit
+    onTestConnection: () -> Unit,
+    onFetchModels: () -> Unit,
+    onRefreshModels: () -> Unit
 ) {
     var showKey by remember { mutableStateOf(false) }
     var baseUrlDraft by remember { mutableStateOf(config.baseUrl) }
@@ -351,8 +428,12 @@ private fun AiConfigPanel(
             style = MaterialTheme.typography.labelMedium,
             color = TextSecondary
         )
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(AiProviderPreset.entries, key = { it.id }) { preset ->
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            AiProviderPreset.entries.forEach { preset ->
                 val selected = config.provider == preset
                 FilterChip(
                     selected = selected,
@@ -369,24 +450,41 @@ private fun AiConfigPanel(
                         selected = selected,
                         borderColor = GlassBorder,
                         selectedBorderColor = AuroraTeal.copy(alpha = 0.55f)
-                    )
+                    ),
+                    modifier = Modifier.testTag("preset_${preset.id}")
                 )
             }
         }
 
-        OutlinedTextField(
-            value = baseUrlDraft,
-            onValueChange = {
-                baseUrlDraft = it
-                onBaseUrlChange(it)
-            },
-            label = { Text("HTTPS Base URL") },
-            placeholder = { Text("https://integrate.api.nvidia.com/v1", color = TextTertiary) },
-            singleLine = true,
-            shape = RoundedCornerShape(14.dp),
-            colors = fieldColors,
-            modifier = Modifier.fillMaxWidth()
-        )
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            OutlinedTextField(
+                value = baseUrlDraft,
+                onValueChange = {
+                    baseUrlDraft = it
+                    onBaseUrlChange(it)
+                },
+                label = { Text("HTTPS Base URL") },
+                placeholder = { Text("https://integrate.api.nvidia.com/v1", color = TextTertiary) },
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                colors = fieldColors,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("ai_base_url_input")
+            )
+            Text(
+                text = if (resolvedEndpoint != null) {
+                    "POST $resolvedEndpoint"
+                } else {
+                    "Enter a valid https:// base URL (e.g. https://integrate.api.nvidia.com/v1)"
+                },
+                style = MaterialTheme.typography.labelSmall,
+                color = if (resolvedEndpoint != null) TextTertiary else SoftCoral,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = 4.dp)
+            )
+        }
 
         OutlinedTextField(
             value = apiKeyDraft,
@@ -409,7 +507,9 @@ private fun AiConfigPanel(
             },
             shape = RoundedCornerShape(14.dp),
             colors = fieldColors,
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("ai_api_key_input")
         )
 
         OutlinedTextField(
@@ -423,12 +523,81 @@ private fun AiConfigPanel(
             singleLine = true,
             shape = RoundedCornerShape(14.dp),
             colors = fieldColors,
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("ai_model_input")
         )
 
+        // Fetch live models row
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            OutlinedButton(
+                onClick = onFetchModels,
+                enabled = !isFetchingModels && config.canFetchModels,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("fetch_models_button")
+            ) {
+                if (isFetchingModels) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        color = AuroraTeal,
+                        strokeWidth = 2.dp
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Rounded.CloudDownload,
+                        contentDescription = null,
+                        tint = AuroraTeal,
+                        modifier = Modifier.size(17.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = when {
+                        isFetchingModels -> "Loading models…"
+                        fetchedModelCount > 0 -> "Browse $fetchedModelCount Models"
+                        else -> "Fetch Live Models"
+                    },
+                    style = MaterialTheme.typography.labelMedium,
+                    color = TextPrimary
+                )
+            }
+            if (fetchedModelCount > 0 && !isFetchingModels) {
+                TextButton(
+                    onClick = onRefreshModels,
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
+                    Text("Refresh", color = AuroraTeal, style = MaterialTheme.typography.labelMedium)
+                }
+            }
+        }
+
+        modelsFetchError?.let { err ->
+            Text(
+                text = err,
+                style = MaterialTheme.typography.bodySmall,
+                color = SoftCoral,
+                modifier = Modifier.padding(horizontal = 4.dp)
+            )
+        }
+
         if (config.provider.suggestedModels.isNotEmpty()) {
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                items(config.provider.suggestedModels) { suggestion ->
+            Text(
+                text = "Suggested Models",
+                style = MaterialTheme.typography.labelSmall,
+                color = TextTertiary
+            )
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                config.provider.suggestedModels.forEach { suggestion ->
                     val selected = config.model == suggestion
                     FilterChip(
                         selected = selected,
@@ -439,7 +608,9 @@ private fun AiConfigPanel(
                         label = {
                             Text(
                                 text = suggestion.substringAfterLast('/'),
-                                style = MaterialTheme.typography.labelSmall
+                                style = MaterialTheme.typography.labelSmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         },
                         colors = FilterChipDefaults.filterChipColors(
@@ -447,6 +618,12 @@ private fun AiConfigPanel(
                             selectedLabelColor = AuroraTeal,
                             containerColor = SurfaceElevated,
                             labelColor = TextSecondary
+                        ),
+                        border = FilterChipDefaults.filterChipBorder(
+                            enabled = true,
+                            selected = selected,
+                            borderColor = GlassBorder,
+                            selectedBorderColor = AuroraTeal.copy(alpha = 0.55f)
                         )
                     )
                 }
@@ -458,8 +635,12 @@ private fun AiConfigPanel(
             style = MaterialTheme.typography.labelMedium,
             color = TextSecondary
         )
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(AiConfig.supportedLanguages) { lang ->
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            AiConfig.supportedLanguages.forEach { lang ->
                 val selected = config.language == lang
                 FilterChip(
                     selected = selected,
@@ -470,6 +651,12 @@ private fun AiConfigPanel(
                         selectedLabelColor = AuroraTeal,
                         containerColor = SurfaceElevated,
                         labelColor = TextSecondary
+                    ),
+                    border = FilterChipDefaults.filterChipBorder(
+                        enabled = true,
+                        selected = selected,
+                        borderColor = GlassBorder,
+                        selectedBorderColor = AuroraTeal.copy(alpha = 0.55f)
                     )
                 )
             }
@@ -487,7 +674,11 @@ private fun AiConfigPanel(
                 colors = ButtonDefaults.buttonColors(
                     containerColor = AuroraTeal,
                     contentColor = TextOnAccent
-                )
+                ),
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 48.dp)
+                    .testTag("test_ai_connection_button")
             ) {
                 if (isTesting) {
                     CircularProgressIndicator(
@@ -512,7 +703,10 @@ private fun AiConfigPanel(
                         apiKeyDraft = ""
                         onClearKey()
                     },
-                    shape = RoundedCornerShape(14.dp)
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("remove_ai_key_button")
                 ) {
                     Text("Remove Key", color = SoftCoral)
                 }
@@ -526,6 +720,11 @@ private fun AiConfigPanel(
                     .clip(RoundedCornerShape(12.dp))
                     .background(
                         if (result.success) AuroraTealContainer else SoftCoralContainer
+                    )
+                    .border(
+                        1.dp,
+                        if (result.success) AuroraTeal.copy(alpha = 0.35f) else SoftCoral.copy(alpha = 0.35f),
+                        RoundedCornerShape(12.dp)
                     )
                     .padding(horizontal = 12.dp, vertical = 10.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -546,11 +745,134 @@ private fun AiConfigPanel(
         }
 
         Text(
-            text = "Your API key is stored locally on this device and sent only via HTTPS to your chosen endpoint. Only text/location metadata is shared — never Street View imagery.",
+            text = "Reasoning models (Nemotron, DeepSeek, o-series) are supported automatically. Your API key stays on this device and only text/location metadata is sent.",
             style = MaterialTheme.typography.bodySmall,
             color = TextTertiary
         )
     }
+}
+
+@Composable
+private fun ModelPickerDialog(
+    models: List<String>,
+    selectedModel: String,
+    onSelect: (String) -> Unit,
+    onRefresh: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    var query by remember { mutableStateOf("") }
+    val filtered = remember(models, query) {
+        val q = query.trim()
+        if (q.isEmpty()) models else models.filter { it.contains(q, ignoreCase = true) }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = SurfaceObsidian,
+        title = {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Select Model (${models.size})",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = TextPrimary
+                )
+                IconButton(onClick = onDismiss) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "Close",
+                        tint = TextSecondary
+                    )
+                }
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 420.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    placeholder = { Text("Filter models…", color = TextTertiary) },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Rounded.Search,
+                            contentDescription = null,
+                            tint = TextSecondary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = AuroraTeal,
+                        unfocusedBorderColor = GlassBorder,
+                        focusedContainerColor = SurfaceElevated,
+                        unfocusedContainerColor = SurfaceElevated
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                LazyColumn(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    items(filtered, key = { it }) { modelId ->
+                        val isSelected = modelId == selectedModel
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(if (isSelected) AuroraTealContainer else SurfaceElevated)
+                                .border(
+                                    1.dp,
+                                    if (isSelected) AuroraTeal.copy(alpha = 0.55f) else GlassBorder,
+                                    RoundedCornerShape(12.dp)
+                                )
+                                .clickable { onSelect(modelId) }
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = modelId,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (isSelected) AuroraTeal else TextPrimary,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (isSelected) {
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Icon(
+                                    imageVector = Icons.Rounded.CheckCircle,
+                                    contentDescription = "Selected",
+                                    tint = AuroraTeal,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Close", color = TextSecondary)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onRefresh) {
+                Text("Refresh List", color = AuroraTeal)
+            }
+        }
+    )
 }
 
 @Composable

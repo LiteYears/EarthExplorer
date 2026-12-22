@@ -8,8 +8,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -62,6 +65,7 @@ fun HistoryScreen(
     modifier: Modifier = Modifier
 ) {
     val state by viewModel.uiState.collectAsState()
+    val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     var showClearDialog by remember { mutableStateOf(false) }
 
     val grouped = remember(state.entries) {
@@ -101,7 +105,7 @@ fun HistoryScreen(
                 IconButton(
                     onClick = { showClearDialog = true },
                     modifier = Modifier
-                        .size(42.dp)
+                        .size(48.dp)
                         .clip(CircleShape)
                         .background(SurfaceObsidian)
                         .border(1.dp, GlassBorder, CircleShape)
@@ -109,7 +113,8 @@ fun HistoryScreen(
                     Icon(
                         imageVector = Icons.Rounded.DeleteSweep,
                         contentDescription = "Clear history",
-                        tint = SoftCoral
+                        tint = SoftCoral,
+                        modifier = Modifier.size(22.dp)
                     )
                 }
             }
@@ -131,7 +136,7 @@ fun HistoryScreen(
                     start = 20.dp,
                     end = 20.dp,
                     top = 4.dp,
-                    bottom = 110.dp
+                    bottom = 112.dp + navBarBottom
                 ),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
@@ -189,7 +194,7 @@ private fun HistoryCard(
             .background(SurfaceObsidian)
             .border(1.dp, GlassBorder, RoundedCornerShape(18.dp))
             .clickable(onClick = onOpen)
-            .padding(14.dp),
+            .padding(start = 14.dp, top = 12.dp, bottom = 12.dp, end = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -240,20 +245,20 @@ private fun HistoryCard(
         }
 
         Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onToggleFavorite, modifier = Modifier.size(36.dp)) {
+            IconButton(onClick = onToggleFavorite) {
                 Icon(
                     imageVector = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                     contentDescription = if (isFavorite) "Remove favorite" else "Save favorite",
                     tint = if (isFavorite) HorizonAmber else TextSecondary,
-                    modifier = Modifier.size(18.dp)
+                    modifier = Modifier.size(19.dp)
                 )
             }
-            IconButton(onClick = onRemove, modifier = Modifier.size(36.dp)) {
+            IconButton(onClick = onRemove) {
                 Icon(
                     imageVector = Icons.Rounded.DeleteOutline,
                     contentDescription = "Remove entry",
                     tint = TextSecondary,
-                    modifier = Modifier.size(18.dp)
+                    modifier = Modifier.size(19.dp)
                 )
             }
         }

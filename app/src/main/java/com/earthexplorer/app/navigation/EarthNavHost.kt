@@ -12,6 +12,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -114,9 +115,15 @@ fun EarthNavHost(
         snackbarHost = {
             SnackbarHost(
                 hostState = snackbarHostState,
-                modifier = Modifier.padding(
-                    bottom = if (showBottomBar && currentRoute == Screen.Explore.route) 168.dp else if (showBottomBar) 88.dp else 20.dp
-                )
+                modifier = Modifier
+                    .navigationBarsPadding()
+                    .padding(
+                        bottom = when {
+                            showBottomBar && currentRoute == Screen.Explore.route -> 170.dp
+                            showBottomBar -> 92.dp
+                            else -> 20.dp
+                        }
+                    )
             ) { data ->
                 Snackbar(
                     snackbarData = data,
@@ -205,6 +212,7 @@ fun EarthNavHost(
             ) {
                 EarthBottomBar(
                     currentRoute = currentRoute,
+                    solidBacking = currentRoute != Screen.Explore.route,
                     onNavigate = navigateToTab
                 )
             }
