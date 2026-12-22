@@ -26,9 +26,10 @@
 -keepclassmembers class android.webkit.WebViewClient { *; }
 -keepclassmembers class android.webkit.WebChromeClient { *; }
 
-# Keep ViewModels and models safely
+# Keep ViewModels, CrashActivity, and models safely
 -keep public class com.earthexplorer.app.EarthExplorerApp { *; }
 -keep public class com.earthexplorer.app.MainActivity { *; }
+-keep public class com.earthexplorer.app.CrashActivity { *; }
 -keep public class com.earthexplorer.app.EarthViewModelFactory { *; }
 -keep public class com.earthexplorer.app.presentation.explore.ExploreViewModel { *; }
 -keep public class com.earthexplorer.app.favorites.FavoritesViewModel { *; }

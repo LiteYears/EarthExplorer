@@ -213,7 +213,7 @@ fun ExploreScreen(
             }
         )
 
-        // Subtle top/bottom vignettes when controls are visible to elevate floating glass legibility
+        // Subtle edge vignettes so floating pills stay legible while keeping the panorama bright and open
         AnimatedVisibility(
             visible = !isFullscreen && error == null,
             enter = fadeIn(tween(220)),
@@ -223,22 +223,22 @@ fun ExploreScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(132.dp)
+                        .height(88.dp)
                         .align(Alignment.TopCenter)
                         .background(
                             Brush.verticalGradient(
-                                listOf(Color.Black.copy(alpha = 0.65f), Color.Transparent)
+                                listOf(Color.Black.copy(alpha = 0.24f), Color.Transparent)
                             )
                         )
                 )
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(250.dp)
+                        .height(170.dp)
                         .align(Alignment.BottomCenter)
                         .background(
                             Brush.verticalGradient(
-                                listOf(Color.Transparent, Color.Black.copy(alpha = 0.78f))
+                                listOf(Color.Transparent, Color.Black.copy(alpha = 0.42f))
                             )
                         )
                 )

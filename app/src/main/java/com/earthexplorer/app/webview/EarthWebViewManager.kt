@@ -193,12 +193,16 @@ class EarthWebViewManager(
             }
             injectCleanChrome()
             refreshSnapshot(recordVisit = true)
-            // Schedule a follow-up snapshot so MapCrunch's async Street View init populates #address / #link
+            // Schedule follow-up chrome hiding + snapshots as Street View finishes initializing
+            mainHandler.postDelayed({ injectCleanChrome() }, 400L)
             mainHandler.postDelayed({
                 injectCleanChrome()
                 refreshSnapshot(recordVisit = true)
             }, 1200L)
-            mainHandler.postDelayed({ refreshSnapshot(recordVisit = true) }, 2400L)
+            mainHandler.postDelayed({
+                injectCleanChrome()
+                refreshSnapshot(recordVisit = true)
+            }, 2500L)
         }
 
         override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
@@ -271,6 +275,9 @@ class EarthWebViewManager(
         override fun onProgressChanged(view: WebView?, newProgress: Int) {
             super.onProgressChanged(view, newProgress)
             _progress.value = newProgress
+            if (newProgress >= 35) {
+                injectCleanChrome()
+            }
             if (newProgress >= 95 && _isLoading.value) {
                 _isLoading.value = false
                 cancelTimeout()

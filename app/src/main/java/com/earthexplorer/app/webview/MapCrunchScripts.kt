@@ -386,10 +386,14 @@ object MapCrunchScripts {
     """
 
     /**
-     * Injects a lightweight stylesheet that makes #pano fill the viewport so MapCrunch's
-     * duplicate top header/share/logo chrome sits visually behind Street View without
-     * breaking DOM visibility checks (offsetParent/display) used by our snapshot reader.
-     * Also keeps Google Street View's attribution and compass visible above native bottom bars.
+     * Injects a stylesheet + DOM walker that keeps #pano full-bleed edge-to-edge and hides
+     * every MapCrunch top/bottom bar, logo, social icon, and overlay sibling via
+     * opacity:0 + clip-path:inset(100%) + pointer-events:none (NOT display:none), so:
+     *  - The unobstructed panorama fills 100% of the screen behind native icons with no cropping
+     *    and no added background box.
+     *  - All MapCrunch controls (#go-button, #busy-button, #prevnext, #address, #link, #countrylist)
+     *    remain in the DOM, clickable via JS, and measurable by offsetParent/display checks.
+     *  - Site Options pops back above #pano cleanly when explicitly toggled.
      */
     const val INJECT_CLEAN_CHROME: String = """
         (function() {
@@ -400,18 +404,81 @@ object MapCrunchScripts {
                     existing = document.createElement('style');
                     existing.id = styleId;
                     existing.textContent = [
-                        'html, body { margin: 0 !important; padding: 0 !important; overflow: hidden !important; background: #000 !important; width: 100% !important; height: 100% !important; }',
-                        '#pano { position: fixed !important; inset: 0 !important; top: 0 !important; left: 0 !important; right: 0 !important; bottom: 0 !important; width: 100vw !important; height: 100vh !important; z-index: 20 !important; }',
+                        'html, body { margin: 0 !important; padding: 0 !important; overflow: hidden !important; background: transparent !important; width: 100% !important; height: 100% !important; }',
+                        '.ee-pano-host { z-index: auto !important; transform: none !important; filter: none !important; perspective: none !important; overflow: visible !important; }',
+                        '#pano { position: fixed !important; inset: 0 !important; top: 0 !important; left: 0 !important; right: 0 !important; bottom: 0 !important; width: 100vw !important; height: 100vh !important; margin: 0 !important; padding: 0 !important; z-index: 50 !important; }',
+                        '.ee-hidden-chrome { opacity: 0 !important; pointer-events: none !important; z-index: -1 !important; clip-path: inset(100%) !important; }',
+                        'body.ee-options-open .ee-options-ancestor { opacity: 1 !important; pointer-events: auto !important; z-index: 99990 !important; clip-path: none !important; }',
+                        'body.ee-options-open #options, body.ee-options-open #options-menu, body.ee-options-open #options-panel { position: fixed !important; top: 88px !important; left: 12px !important; right: 12px !important; max-height: 68vh !important; overflow-y: auto !important; z-index: 99995 !important; opacity: 1 !important; pointer-events: auto !important; clip-path: none !important; box-shadow: 0 18px 42px rgba(0,0,0,0.65) !important; border-radius: 16px !important; }',
                         '#pano .gm-bundled-control-on-bottom { margin-bottom: var(--ee-bottom-offset, 200px) !important; margin-right: 10px !important; transition: margin-bottom 220ms ease !important; }',
                         '#pano .gmnoprint.gm-style-cc, #pano .gm-style-cc { margin-bottom: var(--ee-cc-offset, 0px) !important; }',
-                        '#pano a[href^="https://maps.google.com/maps"] { margin-bottom: var(--ee-cc-offset, 0px) !important; }',
-                        'body.ee-options-open #options, body.ee-options-open #options-menu, body.ee-options-open #options-panel { position: fixed !important; top: 88px !important; left: 12px !important; right: 12px !important; max-height: 68vh !important; overflow-y: auto !important; z-index: 9999 !important; box-shadow: 0 18px 42px rgba(0,0,0,0.65) !important; border-radius: 16px !important; }',
-                        'body.ee-options-open #options-button { position: fixed !important; top: 44px !important; right: 16px !important; z-index: 10000 !important; }'
+                        '#pano a[href^="https://maps.google.com/maps"] { margin-bottom: var(--ee-cc-offset, 0px) !important; }'
                     ].join('\n');
                     (document.head || document.documentElement).appendChild(existing);
                 }
-                document.documentElement.style.setProperty('--ee-bottom-offset', '210px');
+
+                window.__eeApplyCleanChrome = function() {
+                    try {
+                        var pano = document.getElementById('pano');
+                        if (!pano || !document.body) return;
+                        var optionsOpen = document.body.classList.contains('ee-options-open');
+                        var optEl = optionsOpen
+                            ? (document.getElementById('options') || document.getElementById('options-menu') || document.getElementById('options-panel'))
+                            : null;
+
+                        var previousOpt = document.querySelectorAll('.ee-options-ancestor');
+                        for (var p = 0; p < previousOpt.length; p++) {
+                            previousOpt[p].classList.remove('ee-options-ancestor');
+                        }
+
+                        var optAncestors = [];
+                        if (optEl) {
+                            var oc = optEl;
+                            while (oc && oc !== document.body && oc !== document.documentElement) {
+                                oc.classList.add('ee-options-ancestor');
+                                oc.classList.remove('ee-hidden-chrome');
+                                optAncestors.push(oc);
+                                oc = oc.parentElement;
+                            }
+                        }
+
+                        var curr = pano;
+                        while (curr && curr !== document.body && curr !== document.documentElement) {
+                            var parent = curr.parentElement;
+                            if (!parent) break;
+                            if (parent !== document.body) {
+                                parent.classList.add('ee-pano-host');
+                            }
+                            var siblings = parent.children;
+                            for (var i = 0; i < siblings.length; i++) {
+                                var sib = siblings[i];
+                                if (sib === curr) continue;
+                                if (sib.id === styleId || sib.tagName === 'SCRIPT' || sib.tagName === 'STYLE') continue;
+                                if (optionsOpen && optAncestors.indexOf(sib) !== -1) {
+                                    sib.classList.remove('ee-hidden-chrome');
+                                } else if (optionsOpen && optEl && sib.contains(optEl)) {
+                                    sib.classList.remove('ee-hidden-chrome');
+                                } else {
+                                    sib.classList.add('ee-hidden-chrome');
+                                }
+                            }
+                            curr = parent;
+                        }
+                    } catch (innerErr) {}
+                };
+
+                if (!document.documentElement.style.getPropertyValue('--ee-bottom-offset')) {
+                    document.documentElement.style.setProperty('--ee-bottom-offset', '210px');
+                }
                 document.documentElement.style.setProperty('--ee-cc-offset', '0px');
+                window.__eeApplyCleanChrome();
+
+                if (!window.__eeChromeObserver && document.body && typeof MutationObserver !== 'undefined') {
+                    window.__eeChromeObserver = new MutationObserver(function() {
+                        if (window.__eeApplyCleanChrome) window.__eeApplyCleanChrome();
+                    });
+                    window.__eeChromeObserver.observe(document.body, { childList: true });
+                }
                 return 'ok';
             } catch (err) {
                 return 'error';
@@ -444,6 +511,7 @@ object MapCrunchScripts {
                 if (btn) {
                     document.body.classList.toggle('ee-options-open');
                     btn.click();
+                    if (window.__eeApplyCleanChrome) window.__eeApplyCleanChrome();
                     return 'clicked';
                 }
                 return 'unavailable';
