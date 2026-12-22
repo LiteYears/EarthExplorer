@@ -1,0 +1,42 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Outer orbital ring -->
+    <path
+        android:pathData="M54,26 A28,28 0 1,1 53.99,26 Z"
+        android:strokeWidth="2.4"
+        android:strokeColor="#2ED8C3"
+        android:fillColor="#00000000" />
+    <!-- Subtle inner latitude/longitude curves -->
+    <path
+        android:pathData="M28,54 H80"
+        android:strokeWidth="1.6"
+        android:strokeColor="#662ED8C3"
+        android:fillColor="#00000000" />
+    <path
+        android:pathData="M54,26 C42,35 42,73 54,82"
+        android:strokeWidth="1.6"
+        android:strokeColor="#992ED8C3"
+        android:fillColor="#00000000" />
+    <path
+        android:pathData="M54,26 C66,35 66,73 54,82"
+        android:strokeWidth="1.6"
+        android:strokeColor="#992ED8C3"
+        android:fillColor="#00000000" />
+    <!-- Compass needle / location spark (north teal, south amber) -->
+    <path
+        android:pathData="M54,34 L60,54 L54,50 L48,54 Z"
+        android:fillColor="#2ED8C3" />
+    <path
+        android:pathData="M54,74 L60,54 L54,58 L48,54 Z"
+        android:fillColor="#F5B951" />
+    <!-- Center pin dot -->
+    <path
+        android:pathData="M54,51 A3,3 0 1,1 53.99,51 Z"
+        android:fillColor="#05080B" />
+    <path
+        android:pathData="M54,52.2 A1.8,1.8 0 1,1 53.99,52.2 Z"
+        android:fillColor="#FFFFFF" />
+</vector>
