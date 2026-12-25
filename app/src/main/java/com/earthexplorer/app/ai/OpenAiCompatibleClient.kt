@@ -6,10 +6,11 @@ import com.earthexplorer.app.domain.model.AiConfig
 import com.earthexplorer.app.domain.model.AiGuideResponse
 import com.earthexplorer.app.domain.model.AiTestResult
 import com.earthexplorer.app.domain.model.ViewMetadata
-import java.io.BufferedReader
+import java.io.InputStream
 import java.io.InputStreamReader
 import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
+import java.net.InetAddress
 import java.net.SocketTimeoutException
 import java.net.URL
 import java.net.UnknownHostException
@@ -123,8 +124,14 @@ class OpenAiCompatibleClient {
 
         var connection: HttpURLConnection? = null
         try {
+            if (!isPublicHost(endpoint)) {
+                return@withContext Result.failure(
+                    IllegalArgumentException("For security, private, local, or reserved network endpoints are blocked.")
+                )
+            }
             connection = (URL(endpoint).openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
+                instanceFollowRedirects = false
                 connectTimeout = CONNECT_TIMEOUT_MS
                 readTimeout = TEST_TIMEOUT_MS
                 setRequestProperty("Accept", "application/json")
@@ -134,10 +141,13 @@ class OpenAiCompatibleClient {
             }
 
             val code = connection.responseCode
+            if (code in 300..399) {
+                return@withContext Result.failure(
+                    IllegalStateException("Endpoint attempted a redirect ($code). Use the final HTTPS API base URL directly.")
+                )
+            }
             val stream = if (code in 200..299) connection.inputStream else connection.errorStream
-            val body = stream?.let { input ->
-                BufferedReader(InputStreamReader(input, StandardCharsets.UTF_8)).use { it.readText() }
-            }.orEmpty()
+            val body = readStreamBounded(stream, MAX_RESPONSE_BYTES)
 
             if (code !in 200..299) {
                 return@withContext Result.failure(IllegalStateException(formatHttpError(code, body)))
@@ -290,8 +300,15 @@ class OpenAiCompatibleClient {
                 payload.put("chat_template_kwargs", JSONObject().put("thinking", false))
             }
 
+            if (!isPublicHost(endpoint)) {
+                return CallOutcome.GenericFailure(
+                    "For security, private, local, or reserved network endpoints are blocked."
+                )
+            }
+
             connection = (URL(endpoint).openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
+                instanceFollowRedirects = false
                 connectTimeout = CONNECT_TIMEOUT_MS
                 readTimeout = timeoutMs
                 doOutput = true
@@ -308,10 +325,13 @@ class OpenAiCompatibleClient {
             }
 
             val code = connection.responseCode
+            if (code in 300..399) {
+                return CallOutcome.GenericFailure(
+                    "Endpoint attempted a redirect ($code). Use the final HTTPS API base URL directly so your API key is never forwarded."
+                )
+            }
             val stream = if (code in 200..299) connection.inputStream else connection.errorStream
-            val body = stream?.let { input ->
-                BufferedReader(InputStreamReader(input, StandardCharsets.UTF_8)).use { it.readText() }
-            }.orEmpty()
+            val body = readStreamBounded(stream, MAX_RESPONSE_BYTES)
 
             if (code !in 200..299) {
                 return CallOutcome.HttpFailure(code, body)
@@ -454,7 +474,8 @@ class OpenAiCompatibleClient {
 
     private fun normalizeBaseUrl(rawBaseUrl: String): String? {
         val trimmed = rawBaseUrl.trim().trimEnd('/')
-        if (trimmed.isBlank()) return null
+        if (trimmed.isBlank() || trimmed.length > 512) return null
+        if (trimmed.contains('\\') || trimmed.any { it.isISOControl() }) return null
         if (!trimmed.startsWith("https://", ignoreCase = true)) return null
         return trimmed
     }
@@ -466,8 +487,71 @@ class OpenAiCompatibleClient {
 
     private fun validateHttpsUrl(full: String): String? = runCatching {
         val url = URL(full)
-        if (url.protocol.equals("https", ignoreCase = true) && !url.host.isNullOrBlank()) full else null
+        if (!url.protocol.equals("https", ignoreCase = true)) return@runCatching null
+        if (!url.userInfo.isNullOrEmpty()) return@runCatching null
+        val host = url.host?.lowercase(Locale.US)?.trim().orEmpty()
+        if (host.isBlank() || host == "localhost" || host.endsWith(".local") || host.endsWith(".internal")) {
+            return@runCatching null
+        }
+        val port = url.port
+        if (port != -1 && port != 443) return@runCatching null
+        full
     }.getOrNull()
+
+    private fun isPublicHost(endpoint: String): Boolean = runCatching {
+        val host = URL(endpoint).host
+        val addresses = InetAddress.getAllByName(host)
+        if (addresses.isEmpty()) return@runCatching false
+        addresses.none { addr -> isBlockedAddress(addr) }
+    }.getOrDefault(false)
+
+    private fun isBlockedAddress(addr: InetAddress): Boolean {
+        if (addr.isAnyLocalAddress ||
+            addr.isLoopbackAddress ||
+            addr.isLinkLocalAddress ||
+            addr.isSiteLocalAddress ||
+            addr.isMulticastAddress
+        ) {
+            return true
+        }
+        val bytes = addr.address
+        if (bytes.size == 4) {
+            val b0 = bytes[0].toInt() and 0xFF
+            val b1 = bytes[1].toInt() and 0xFF
+            // Block 0.0.0.0/8, 100.64.0.0/10 (CGNAT), 192.0.0.0/24, 198.18.0.0/15
+            if (b0 == 0) return true
+            if (b0 == 100 && b1 in 64..127) return true
+            if (b0 == 169 && b1 == 254) return true
+            if (b0 == 192 && b1 == 0 && (bytes[2].toInt() and 0xFF) == 0) return true
+            if (b0 == 198 && (b1 == 18 || b1 == 19)) return true
+        } else if (bytes.size == 16) {
+            // Block IPv6 Unique Local Addresses (fc00::/7)
+            val b0 = bytes[0].toInt() and 0xFF
+            if (b0 and 0xFE == 0xFC) return true
+        }
+        return false
+    }
+
+    private fun readStreamBounded(stream: InputStream?, maxBytes: Int): String {
+        if (stream == null) return ""
+        return InputStreamReader(stream, StandardCharsets.UTF_8).use { reader ->
+            val sb = StringBuilder()
+            val buf = CharArray(4096)
+            var total = 0
+            while (true) {
+                val read = reader.read(buf)
+                if (read == -1) break
+                val allowed = maxBytes - total
+                if (allowed <= 0) {
+                    throw IllegalStateException("Response exceeded the maximum allowed size.")
+                }
+                val toAppend = minOf(read, allowed)
+                sb.append(buf, 0, toAppend)
+                total += toAppend
+            }
+            sb.toString()
+        }
+    }
 
     private fun formatHttpError(code: Int, body: String): String {
         val detail = runCatching {
@@ -573,6 +657,7 @@ class OpenAiCompatibleClient {
         const val EXPLAIN_MAX_TOKENS = 2048
         const val FOLLOW_UP_MAX_TOKENS = 1536
         const val RETRY_EXPLAIN_MAX_TOKENS = 4096
+        const val MAX_RESPONSE_BYTES = 2 * 1024 * 1024
         const val REASONING_VERIFIED_PREFIX = "[REASONING_OK]"
         val THINK_BLOCK_REGEX = Regex("<think>[\\s\\S]*?</think>", setOf(RegexOption.IGNORE_CASE))
     }

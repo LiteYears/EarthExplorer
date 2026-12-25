@@ -11,12 +11,14 @@ import com.earthexplorer.app.domain.repository.AiConfigRepository
 import com.earthexplorer.app.domain.repository.FavoritesRepository
 import com.earthexplorer.app.domain.repository.HistoryRepository
 import com.earthexplorer.app.domain.repository.SettingsRepository
+import com.earthexplorer.app.storage.BackupCodec
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -103,7 +105,12 @@ class SettingsViewModel(
     fun setAiApiKey(key: String) {
         _aiTestResult.value = null
         _modelsFetchError.value = null
-        viewModelScope.launch { aiConfigRepository.setApiKey(key) }
+        viewModelScope.launch {
+            runCatching { aiConfigRepository.setApiKey(key) }
+                .onFailure {
+                    _events.tryEmit("Could not securely save API key on this device.")
+                }
+        }
     }
 
     fun setAiModel(model: String) {
@@ -170,6 +177,31 @@ class SettingsViewModel(
             favoritesRepository.clearAll()
             _events.tryEmit("Favorites cleared")
         }
+    }
+
+    suspend fun buildBackupJson(): String {
+        val favorites = favoritesRepository.favorites.first()
+        val history = historyRepository.history.first()
+        return BackupCodec.encodeBackup(favorites = favorites, history = history)
+    }
+
+    fun importBackupJson(rawJson: String) {
+        viewModelScope.launch {
+            BackupCodec.decodeBackup(rawJson).fold(
+                onSuccess = { payload ->
+                    val addedFavs = favoritesRepository.importEntries(payload.favorites)
+                    val addedHist = historyRepository.importEntries(payload.history)
+                    _events.tryEmit("Imported $addedFavs favorite(s) and $addedHist history item(s)")
+                },
+                onFailure = { error ->
+                    _events.tryEmit(error.message ?: "Invalid backup file.")
+                }
+            )
+        }
+    }
+
+    fun notifyMessage(message: String) {
+        _events.tryEmit(message)
     }
 
     fun notifyBrowsingDataCleared() {

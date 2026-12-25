@@ -39,6 +39,27 @@ class FavoritesRepositoryImpl(
         return true
     }
 
+    override suspend fun importEntries(entries: List<LocationEntry>): Int {
+        var added = 0
+        dataStore.edit { prefs ->
+            val current = LocalJsonCodec.decodeLocations(prefs[KEY_FAVORITES])
+            val existingUrls = current.mapTo(HashSet()) { it.url }
+            val validNew = entries.mapNotNull { entry ->
+                val normalized = MapCrunchUrlValidator.normalizeUrl(entry.url) ?: return@mapNotNull null
+                if (!existingUrls.add(normalized)) return@mapNotNull null
+                entry.copy(url = normalized)
+            }
+            if (validNew.isNotEmpty()) {
+                val merged = (validNew + current)
+                    .sortedByDescending { it.timestamp }
+                    .take(MAX_FAVORITES)
+                prefs[KEY_FAVORITES] = LocalJsonCodec.encodeLocations(merged)
+                added = validNew.size
+            }
+        }
+        return added
+    }
+
     override suspend fun remove(url: String) {
         val normalizedUrl = MapCrunchUrlValidator.normalizeUrl(url) ?: url
         dataStore.edit { prefs ->

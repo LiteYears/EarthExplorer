@@ -13,8 +13,15 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
+enum class FavoritesSortOrder(val label: String) {
+    NEWEST("Newest"),
+    OLDEST("Oldest"),
+    NAME("A–Z")
+}
+
 data class FavoritesUiState(
     val query: String = "",
+    val sortOrder: FavoritesSortOrder = FavoritesSortOrder.NEWEST,
     val allFavorites: List<LocationEntry> = emptyList(),
     val filteredFavorites: List<LocationEntry> = emptyList()
 )
@@ -24,13 +31,15 @@ class FavoritesViewModel(
 ) : ViewModel() {
 
     private val queryFlow = MutableStateFlow("")
+    private val sortFlow = MutableStateFlow(FavoritesSortOrder.NEWEST)
     private val _events = MutableSharedFlow<String>(extraBufferCapacity = 4)
     val events = _events.asSharedFlow()
 
     val uiState: StateFlow<FavoritesUiState> = combine(
         favoritesRepository.favorites,
-        queryFlow
-    ) { items, query ->
+        queryFlow,
+        sortFlow
+    ) { items, query, sortOrder ->
         val trimmed = query.trim()
         val filtered = if (trimmed.isEmpty()) {
             items
@@ -41,10 +50,16 @@ class FavoritesViewModel(
                     entry.url.contains(trimmed, ignoreCase = true)
             }
         }
+        val sorted = when (sortOrder) {
+            FavoritesSortOrder.NEWEST -> filtered.sortedByDescending { it.timestamp }
+            FavoritesSortOrder.OLDEST -> filtered.sortedBy { it.timestamp }
+            FavoritesSortOrder.NAME -> filtered.sortedBy { it.title.lowercase() }
+        }
         FavoritesUiState(
             query = query,
+            sortOrder = sortOrder,
             allFavorites = items,
-            filteredFavorites = filtered
+            filteredFavorites = sorted
         )
     }.stateIn(
         scope = viewModelScope,
@@ -54,6 +69,10 @@ class FavoritesViewModel(
 
     fun updateQuery(query: String) {
         queryFlow.value = query
+    }
+
+    fun setSortOrder(order: FavoritesSortOrder) {
+        sortFlow.value = order
     }
 
     fun removeFavorite(url: String) {

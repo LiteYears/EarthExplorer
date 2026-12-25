@@ -68,6 +68,7 @@ class ExploreViewModel(
             size > 20
     }
     private var activeAiJob: Job? = null
+    private var activeFollowUpJob: Job? = null
 
     val favoriteUrls: StateFlow<Set<String>> = favoritesRepository.favorites
         .map { list -> list.mapTo(mutableSetOf()) { it.url } }
@@ -106,6 +107,8 @@ class ExploreViewModel(
     }
 
     fun beginReadingAiMetadata() {
+        activeFollowUpJob?.cancel()
+        _isAskingFollowUp.value = false
         _showAiSheet.value = true
         _aiStatus.value = AiGuideUiStatus.ReadingMetadata
         _aiFollowUps.value = emptyList()
@@ -118,6 +121,8 @@ class ExploreViewModel(
     fun explainWithMetadata(metadata: ViewMetadata, forceRegenerate: Boolean = false) {
         _aiMetadata.value = metadata
         activeAiJob?.cancel()
+        activeFollowUpJob?.cancel()
+        _isAskingFollowUp.value = false
         activeAiJob = viewModelScope.launch {
             val config = aiConfigRepository.config.first()
             if (!config.isConfigured) {
@@ -162,7 +167,8 @@ class ExploreViewModel(
         _aiFollowUps.value = previousHistory + AiChatMessage(isUser = true, content = trimmed)
         _isAskingFollowUp.value = true
 
-        viewModelScope.launch {
+        activeFollowUpJob?.cancel()
+        activeFollowUpJob = viewModelScope.launch {
             val config = aiConfigRepository.config.first()
             if (!config.isConfigured) {
                 _isAskingFollowUp.value = false
@@ -194,7 +200,7 @@ class ExploreViewModel(
     private fun buildCacheKey(metadata: ViewMetadata, config: AiConfig): String? {
         val base = metadata.effectiveUrl.ifBlank { metadata.displayPlace }
         if (base.isBlank() || base == "Current Street View") return null
-        return "$base|${metadata.address}|${metadata.captureDate}|${config.model}|${config.language}"
+        return "$base|${metadata.address}|${metadata.captureDate}|${config.baseUrl}|${config.model}|${config.language}"
     }
 
     fun recordVisit(snapshot: MapCrunchSnapshot) {

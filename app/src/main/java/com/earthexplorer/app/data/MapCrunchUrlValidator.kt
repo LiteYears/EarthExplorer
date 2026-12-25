@@ -22,7 +22,13 @@ object MapCrunchUrlValidator {
     fun normalizeUrl(raw: String?): String? {
         if (raw.isNullOrBlank()) return null
         val trimmed = raw.trim()
+        if (trimmed.length > 2048 || trimmed.contains('\\') || trimmed.any { it.isISOControl() }) {
+            return null
+        }
         val parsed = runCatching { Uri.parse(trimmed) }.getOrNull() ?: return null
+        if (!parsed.userInfo.isNullOrEmpty()) return null
+        val port = parsed.port
+        if (port != -1 && port != 80 && port != 443) return null
         val scheme = parsed.scheme?.lowercase() ?: return null
         if (scheme != "https" && scheme != "http") return null
         val host = parsed.host?.lowercase() ?: return null
@@ -30,8 +36,8 @@ object MapCrunchUrlValidator {
 
         // MapCrunch's getPermLink() emits http:// URLs; upgrade to https:// cleanly.
         val builder = parsed.buildUpon().scheme("https")
-        if (host == "mapcrunch.com") {
-            builder.authority(CANONICAL_HOST)
+        if (host == "mapcrunch.com" || port != -1) {
+            builder.authority(if (host == "mapcrunch.com") CANONICAL_HOST else host)
         }
         return builder.build().toString()
     }
@@ -44,6 +50,11 @@ object MapCrunchUrlValidator {
     }
 
     fun isAllowedInWebView(uri: Uri): Boolean {
+        val raw = uri.toString()
+        if (raw.contains('\\') || raw.any { it.isISOControl() }) return false
+        if (!uri.userInfo.isNullOrEmpty()) return false
+        val port = uri.port
+        if (port != -1 && port != 80 && port != 443) return false
         val scheme = uri.scheme?.lowercase() ?: return false
         if (scheme in blockedSchemes) return false
         if (scheme != "https" && scheme != "http") return false
@@ -54,6 +65,8 @@ object MapCrunchUrlValidator {
     }
 
     fun isSafeExternalUri(uri: Uri): Boolean {
+        val raw = uri.toString()
+        if (raw.contains('\\') || raw.any { it.isISOControl() }) return false
         val scheme = uri.scheme?.lowercase() ?: return false
         return scheme == "https" || scheme == "http" || scheme == "mailto"
     }

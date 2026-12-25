@@ -8,8 +8,8 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -55,12 +55,12 @@ class MainActivity : ComponentActivity() {
         webViewManager.onRestoreState(savedInstanceState)
 
         setContent {
-            val settings by settingsViewModel.settings.collectAsState()
-            val isFullscreen by exploreViewModel.isFullscreen.collectAsState()
-            val customView by webViewManager.customFullscreenView.collectAsState()
-            val snapshot by webViewManager.snapshot.collectAsState()
-            val canGoBackWeb by webViewManager.canGoBackInWebView.collectAsState()
-            val isOnline by container.networkMonitor.isOnline.collectAsState()
+            val settings by settingsViewModel.settings.collectAsStateWithLifecycle()
+            val isFullscreen by exploreViewModel.isFullscreen.collectAsStateWithLifecycle()
+            val customView by webViewManager.customFullscreenView.collectAsStateWithLifecycle()
+            val snapshot by webViewManager.snapshot.collectAsStateWithLifecycle()
+            val canGoBackWeb by webViewManager.canGoBackInWebView.collectAsStateWithLifecycle()
+            val isOnline by container.networkMonitor.isOnline.collectAsStateWithLifecycle()
             val navController = rememberNavController()
             val navBackStackEntry by navController.currentBackStackEntryAsState()
             val currentRoute = navBackStackEntry?.destination?.route ?: Screen.Explore.route

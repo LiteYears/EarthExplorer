@@ -21,20 +21,24 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.LocationOn
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -64,12 +68,12 @@ fun HistoryScreen(
     onGoExplore: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val state by viewModel.uiState.collectAsState()
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
     val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     var showClearDialog by remember { mutableStateOf(false) }
 
-    val grouped = remember(state.entries) {
-        state.entries.groupBy { DateTimeFormatterUtil.formatSectionLabel(it.timestamp) }
+    val grouped = remember(state.filteredEntries) {
+        state.filteredEntries.groupBy { DateTimeFormatterUtil.formatSectionLabel(it.timestamp) }
     }
 
     Column(
@@ -130,34 +134,96 @@ fun HistoryScreen(
                 modifier = Modifier.padding(bottom = 90.dp)
             )
         } else {
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(
-                    start = 20.dp,
-                    end = 20.dp,
-                    top = 4.dp,
-                    bottom = 112.dp + navBarBottom
-                ),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+            // Compact real-data Exploration Stats row
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(SurfaceObsidian)
+                    .border(1.dp, GlassBorder, RoundedCornerShape(18.dp))
+                    .padding(vertical = 12.dp, horizontal = 8.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly
             ) {
-                grouped.forEach { (sectionTitle, itemsInSection) ->
-                    item(key = "section_$sectionTitle") {
-                        Text(
-                            text = sectionTitle.uppercase(),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = AuroraTeal,
-                            modifier = Modifier.padding(top = 8.dp, bottom = 2.dp, start = 4.dp)
-                        )
+                StatPill(value = state.entries.size.toString(), label = "Visited", accent = AuroraTeal)
+                StatPill(value = state.favoriteUrls.size.toString(), label = "Saved", accent = HorizonAmber)
+                StatPill(value = state.uniqueCountriesCount.toString(), label = "Countries", accent = AuroraTeal)
+            }
+
+            OutlinedTextField(
+                value = state.query,
+                onValueChange = viewModel::updateQuery,
+                placeholder = { Text("Search history…", color = TextTertiary) },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Rounded.Search,
+                        contentDescription = null,
+                        tint = TextSecondary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                },
+                trailingIcon = if (state.query.isNotEmpty()) {
+                    {
+                        IconButton(onClick = { viewModel.updateQuery("") }) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "Clear search",
+                                tint = TextSecondary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
                     }
-                    items(itemsInSection, key = { it.id }) { entry ->
-                        val isFav = entry.url in state.favoriteUrls
-                        HistoryCard(
-                            entry = entry,
-                            isFavorite = isFav,
-                            onOpen = { onOpenLocation(entry.url) },
-                            onToggleFavorite = { viewModel.toggleFavorite(entry) },
-                            onRemove = { viewModel.removeEntry(entry.id) }
-                        )
+                } else null,
+                singleLine = true,
+                shape = RoundedCornerShape(18.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = AuroraTeal,
+                    unfocusedBorderColor = GlassBorder,
+                    focusedContainerColor = SurfaceObsidian,
+                    unfocusedContainerColor = SurfaceObsidian
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 12.dp)
+            )
+
+            if (state.filteredEntries.isEmpty()) {
+                EmptyStateView(
+                    icon = Icons.Rounded.Search,
+                    title = "No matches found",
+                    subtitle = "No visited locations match \"${state.query}\".",
+                    modifier = Modifier.padding(bottom = 90.dp)
+                )
+            } else {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(
+                        start = 20.dp,
+                        end = 20.dp,
+                        top = 2.dp,
+                        bottom = 112.dp + navBarBottom
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    grouped.forEach { (sectionTitle, itemsInSection) ->
+                        item(key = "section_$sectionTitle") {
+                            Text(
+                                text = sectionTitle.uppercase(),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = AuroraTeal,
+                                modifier = Modifier.padding(top = 8.dp, bottom = 2.dp, start = 4.dp)
+                            )
+                        }
+                        items(itemsInSection, key = { it.id }) { entry ->
+                            val isFav = entry.url in state.favoriteUrls
+                            HistoryCard(
+                                entry = entry,
+                                isFavorite = isFav,
+                                onOpen = { onOpenLocation(entry.url) },
+                                onToggleFavorite = { viewModel.toggleFavorite(entry) },
+                                onRemove = { viewModel.removeEntry(entry.id) }
+                            )
+                        }
                     }
                 }
             }
@@ -262,5 +328,25 @@ private fun HistoryCard(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun StatPill(
+    value: String,
+    label: String,
+    accent: androidx.compose.ui.graphics.Color
+) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(
+            text = value,
+            style = MaterialTheme.typography.titleLarge,
+            color = accent
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = TextSecondary
+        )
     }
 }

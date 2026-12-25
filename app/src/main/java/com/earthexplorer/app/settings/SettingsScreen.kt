@@ -1,5 +1,8 @@
 package com.earthexplorer.app.settings
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -36,6 +39,8 @@ import androidx.compose.material.icons.rounded.CleaningServices
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.DeleteSweep
+import androidx.compose.material.icons.rounded.FileDownload
+import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.Info
@@ -67,21 +72,29 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.earthexplorer.app.storage.BackupCodec
+import java.io.ByteArrayOutputStream
+import java.nio.charset.StandardCharsets
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.unit.dp
 import com.earthexplorer.app.BuildConfig
 import com.earthexplorer.app.R
@@ -109,13 +122,67 @@ fun SettingsScreen(
     onOpenAbout: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val settings by viewModel.settings.collectAsState()
-    val aiConfig by viewModel.aiConfig.collectAsState()
-    val isTestingAi by viewModel.isTestingAi.collectAsState()
-    val aiTestResult by viewModel.aiTestResult.collectAsState()
-    val isFetchingModels by viewModel.isFetchingModels.collectAsState()
-    val fetchedModels by viewModel.fetchedModels.collectAsState()
-    val modelsFetchError by viewModel.modelsFetchError.collectAsState()
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val settings by viewModel.settings.collectAsStateWithLifecycle()
+    val aiConfig by viewModel.aiConfig.collectAsStateWithLifecycle()
+    val isTestingAi by viewModel.isTestingAi.collectAsStateWithLifecycle()
+    val aiTestResult by viewModel.aiTestResult.collectAsStateWithLifecycle()
+    val isFetchingModels by viewModel.isFetchingModels.collectAsStateWithLifecycle()
+    val fetchedModels by viewModel.fetchedModels.collectAsStateWithLifecycle()
+    val modelsFetchError by viewModel.modelsFetchError.collectAsStateWithLifecycle()
+
+    val exportBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json")
+    ) { uri: Uri? ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            runCatching {
+                val json = viewModel.buildBackupJson()
+                withContext(Dispatchers.IO) {
+                    context.contentResolver.openOutputStream(uri)?.use { out ->
+                        out.write(json.toByteArray(StandardCharsets.UTF_8))
+                    } ?: error("Could not open destination file.")
+                }
+            }.onSuccess {
+                viewModel.notifyMessage("Backup exported (API keys excluded)")
+            }.onFailure { err ->
+                viewModel.notifyMessage(err.message ?: "Backup export failed.")
+            }
+        }
+    }
+
+    val importBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val readResult = withContext(Dispatchers.IO) {
+                runCatching {
+                    context.contentResolver.openInputStream(uri)?.use { input ->
+                        val out = ByteArrayOutputStream()
+                        val buf = ByteArray(8192)
+                        var total = 0
+                        while (true) {
+                            val read = input.read(buf)
+                            if (read == -1) break
+                            total += read
+                            if (total > BackupCodec.MAX_BACKUP_BYTES) {
+                                error("Backup file exceeds the 2 MB limit.")
+                            }
+                            out.write(buf, 0, read)
+                        }
+                        out.toString(StandardCharsets.UTF_8.name())
+                    } ?: error("Could not open backup file.")
+                }
+            }
+            readResult.onSuccess { raw ->
+                viewModel.importBackupJson(raw)
+            }.onFailure { err ->
+                viewModel.notifyMessage(err.message ?: "Could not read backup file.")
+            }
+        }
+    }
 
     var confirmClearBrowsing by remember { mutableStateOf(false) }
     var confirmClearHistory by remember { mutableStateOf(false) }
@@ -267,6 +334,28 @@ fun SettingsScreen(
 
             item {
                 SettingsGroup(title = "Storage & Privacy") {
+                    ActionRow(
+                        icon = Icons.Rounded.FileUpload,
+                        title = "Export Backup (JSON)",
+                        subtitle = "Save favorites & history to a file (excludes API keys)",
+                        iconTint = AuroraTeal,
+                        iconBg = AuroraTealContainer,
+                        onClick = {
+                            exportBackupLauncher.launch("earth-explorer-backup.json")
+                        }
+                    )
+                    GroupDivider()
+                    ActionRow(
+                        icon = Icons.Rounded.FileDownload,
+                        title = "Import Backup (JSON)",
+                        subtitle = "Restore favorites & history from a saved backup",
+                        iconTint = AuroraTeal,
+                        iconBg = AuroraTealContainer,
+                        onClick = {
+                            importBackupLauncher.launch(arrayOf("application/json", "text/plain"))
+                        }
+                    )
+                    GroupDivider()
                     ActionRow(
                         icon = Icons.Rounded.CleaningServices,
                         title = "Clear Browsing Data",
@@ -745,7 +834,7 @@ private fun AiConfigPanel(
         }
 
         Text(
-            text = "Reasoning models (Nemotron, DeepSeek, o-series) are supported automatically. Your API key stays on this device and only text/location metadata is sent.",
+            text = "Reasoning models (Nemotron, DeepSeek, o-series) are supported automatically. Your API key is encrypted on this device with the Android Keystore, excluded from backups, and never logged.",
             style = MaterialTheme.typography.bodySmall,
             color = TextTertiary
         )

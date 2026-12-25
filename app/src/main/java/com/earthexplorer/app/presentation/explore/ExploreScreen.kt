@@ -51,9 +51,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -99,25 +99,26 @@ fun ExploreScreen(
 ) {
     val context = LocalContext.current
     val view = LocalView.current
-    val isLoading by webViewManager.isLoading.collectAsState()
-    val progress by webViewManager.progress.collectAsState()
-    val error by webViewManager.error.collectAsState()
-    val snapshot by webViewManager.snapshot.collectAsState()
-    val customView by webViewManager.customFullscreenView.collectAsState()
-    val jsDialog by webViewManager.jsDialog.collectAsState()
-    val canGoBackWeb by webViewManager.canGoBackInWebView.collectAsState()
+    val isLoading by webViewManager.isLoading.collectAsStateWithLifecycle()
+    val progress by webViewManager.progress.collectAsStateWithLifecycle()
+    val error by webViewManager.error.collectAsStateWithLifecycle()
+    val snapshot by webViewManager.snapshot.collectAsStateWithLifecycle()
+    val customView by webViewManager.customFullscreenView.collectAsStateWithLifecycle()
+    val jsDialog by webViewManager.jsDialog.collectAsStateWithLifecycle()
+    val canGoBackWeb by webViewManager.canGoBackInWebView.collectAsStateWithLifecycle()
+    val isRawChromeVisible by webViewManager.isRawChromeVisible.collectAsStateWithLifecycle()
 
-    val isFullscreen by viewModel.isFullscreen.collectAsState()
-    val showDiscovery by viewModel.showDiscoverySheet.collectAsState()
-    val showAiSheet by viewModel.showAiSheet.collectAsState()
-    val aiConfig by viewModel.aiConfig.collectAsState()
-    val aiMetadata by viewModel.aiMetadata.collectAsState()
-    val aiStatus by viewModel.aiStatus.collectAsState()
-    val aiFollowUps by viewModel.aiFollowUps.collectAsState()
-    val isAskingFollowUp by viewModel.isAskingFollowUp.collectAsState()
-    val favoriteUrls by viewModel.favoriteUrls.collectAsState()
-    val recentFavorites by viewModel.recentFavorites.collectAsState()
-    val recentHistory by viewModel.recentHistory.collectAsState()
+    val isFullscreen by viewModel.isFullscreen.collectAsStateWithLifecycle()
+    val showDiscovery by viewModel.showDiscoverySheet.collectAsStateWithLifecycle()
+    val showAiSheet by viewModel.showAiSheet.collectAsStateWithLifecycle()
+    val aiConfig by viewModel.aiConfig.collectAsStateWithLifecycle()
+    val aiMetadata by viewModel.aiMetadata.collectAsStateWithLifecycle()
+    val aiStatus by viewModel.aiStatus.collectAsStateWithLifecycle()
+    val aiFollowUps by viewModel.aiFollowUps.collectAsStateWithLifecycle()
+    val isAskingFollowUp by viewModel.isAskingFollowUp.collectAsStateWithLifecycle()
+    val favoriteUrls by viewModel.favoriteUrls.collectAsStateWithLifecycle()
+    val recentFavorites by viewModel.recentFavorites.collectAsStateWithLifecycle()
+    val recentHistory by viewModel.recentHistory.collectAsStateWithLifecycle()
 
     val openAiGuide: (Boolean) -> Unit = { forceRegenerate ->
         viewModel.beginReadingAiMetadata()
@@ -636,8 +637,7 @@ fun ExploreScreen(
                 error = activeError,
                 onRetry = { webViewManager.reload() },
                 onOpenSiteControls = {
-                    webViewManager.reload()
-                    webViewManager.toggleSiteOptions()
+                    webViewManager.reloadAndRevealSiteControls()
                 }
             )
         }
@@ -704,6 +704,7 @@ fun ExploreScreen(
                 snapshot = snapshot,
                 recentHistory = recentHistory,
                 savedFavorites = recentFavorites,
+                isRawChromeVisible = isRawChromeVisible,
                 onDismiss = { viewModel.setDiscoverySheetVisible(false) },
                 onExploreWorldwide = { webViewManager.exploreWorldwide() },
                 onSelectCountry = { country ->
@@ -714,6 +715,12 @@ fun ExploreScreen(
                 onToggleUrban = { webViewManager.toggleOption("cities") },
                 onToggleIndoor = { webViewManager.toggleOption("inside") },
                 onToggleStealth = { webViewManager.toggleOption("stealth") },
+                onToggleRawChrome = {
+                    val nowVisible = webViewManager.toggleRawChrome()
+                    viewModel.emitMessage(
+                        if (nowVisible) "Showing MapCrunch web controls" else "Clean full-bleed view restored"
+                    )
+                },
                 onOpenSiteOptions = { webViewManager.toggleSiteOptions() }
             )
         }

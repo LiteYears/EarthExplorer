@@ -31,6 +31,8 @@ import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -38,10 +40,10 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -55,6 +57,7 @@ import com.earthexplorer.app.domain.model.LocationEntry
 import com.earthexplorer.app.ui.components.ConfirmActionDialog
 import com.earthexplorer.app.ui.components.EmptyStateView
 import com.earthexplorer.app.ui.theme.AuroraTeal
+import com.earthexplorer.app.ui.theme.AuroraTealContainer
 import com.earthexplorer.app.ui.theme.GlassBorder
 import com.earthexplorer.app.ui.theme.HorizonAmber
 import com.earthexplorer.app.ui.theme.HorizonAmberContainer
@@ -71,7 +74,7 @@ fun FavoritesScreen(
     onGoExplore: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val state by viewModel.uiState.collectAsState()
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     var showClearDialog by remember { mutableStateOf(false) }
@@ -172,7 +175,42 @@ fun FavoritesScreen(
                     .padding(horizontal = 20.dp)
             )
 
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(10.dp))
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                FavoritesSortOrder.entries.forEach { order ->
+                    val selected = state.sortOrder == order
+                    FilterChip(
+                        selected = selected,
+                        onClick = { viewModel.setSortOrder(order) },
+                        label = {
+                            Text(
+                                text = order.label,
+                                style = MaterialTheme.typography.labelMedium
+                            )
+                        },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = AuroraTealContainer,
+                            selectedLabelColor = AuroraTeal,
+                            containerColor = SurfaceObsidian,
+                            labelColor = TextSecondary
+                        ),
+                        border = FilterChipDefaults.filterChipBorder(
+                            enabled = true,
+                            selected = selected,
+                            borderColor = GlassBorder,
+                            selectedBorderColor = AuroraTeal.copy(alpha = 0.5f)
+                        )
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
 
             if (state.filteredFavorites.isEmpty()) {
                 EmptyStateView(

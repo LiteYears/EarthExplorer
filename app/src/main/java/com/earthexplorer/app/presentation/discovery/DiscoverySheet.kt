@@ -29,7 +29,9 @@ import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.MeetingRoom
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -39,6 +41,7 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
@@ -54,6 +57,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.earthexplorer.app.data.CountryCatalog
@@ -80,6 +84,7 @@ fun DiscoverySheet(
     snapshot: MapCrunchSnapshot,
     recentHistory: List<LocationEntry>,
     savedFavorites: List<LocationEntry>,
+    isRawChromeVisible: Boolean,
     onDismiss: () -> Unit,
     onExploreWorldwide: () -> Unit,
     onSelectCountry: (CountryItem) -> Unit,
@@ -87,6 +92,7 @@ fun DiscoverySheet(
     onToggleUrban: () -> Unit,
     onToggleIndoor: () -> Unit,
     onToggleStealth: () -> Unit,
+    onToggleRawChrome: () -> Unit,
     onOpenSiteOptions: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -136,44 +142,74 @@ fun DiscoverySheet(
                             .border(1.dp, AuroraTeal.copy(alpha = 0.25f), RoundedCornerShape(22.dp))
                             .padding(18.dp)
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "Explore the world",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Text(
-                                    text = "Teleport to a random Street View anywhere MapCrunch covers.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = TextSecondary
-                                )
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Explore the world",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Text(
+                                        text = "Teleport to a random Street View anywhere MapCrunch covers.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = TextSecondary
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Button(
+                                    onClick = {
+                                        onExploreWorldwide()
+                                        onDismiss()
+                                    },
+                                    shape = RoundedCornerShape(16.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = AuroraTeal,
+                                        contentColor = TextOnAccent
+                                    ),
+                                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .testTag("discover_worldwide_go")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Casino,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Go", style = MaterialTheme.typography.labelLarge)
+                                }
                             }
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Button(
+                            OutlinedButton(
                                 onClick = {
-                                    onExploreWorldwide()
+                                    val randomCountry = CountryCatalog.countries.random()
+                                    onSelectCountry(randomCountry)
                                     onDismiss()
                                 },
-                                shape = RoundedCornerShape(16.dp),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = AuroraTeal,
-                                    contentColor = TextOnAccent
-                                ),
-                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp)
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .testTag("discover_surprise_country")
                             ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.Casino,
+                                    imageVector = Icons.Rounded.Shuffle,
                                     contentDescription = null,
+                                    tint = AuroraTeal,
                                     modifier = Modifier.size(18.dp)
                                 )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("Go", style = MaterialTheme.typography.labelLarge)
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = "Surprise Country (${CountryCatalog.countries.size})",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = AuroraTeal
+                                )
                             }
                         }
                     }
@@ -232,14 +268,41 @@ fun DiscoverySheet(
                             modifier = Modifier.weight(1f)
                         )
                         ModeChip(
-                            label = "More",
-                            icon = Icons.Rounded.Tune,
-                            active = false,
+                            label = if (isRawChromeVisible) "Clean UI" else "Web UI",
+                            icon = if (isRawChromeVisible) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                            active = isRawChromeVisible,
                             onClick = {
-                                onOpenSiteOptions()
+                                onToggleRawChrome()
                                 onDismiss()
                             },
                             modifier = Modifier.weight(1f)
+                        )
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(SurfaceElevated)
+                            .border(1.dp, GlassBorder, RoundedCornerShape(14.dp))
+                            .clickable {
+                                onOpenSiteOptions()
+                                onDismiss()
+                            }
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Tune,
+                            contentDescription = null,
+                            tint = AuroraTeal,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = "Open MapCrunch Options Panel",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurface
                         )
                     }
                 }

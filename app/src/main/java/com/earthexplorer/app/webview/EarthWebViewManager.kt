@@ -12,9 +12,12 @@ import android.os.Handler
 import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
+import android.net.http.SslError
 import android.webkit.CookieManager
+import android.webkit.JsPromptResult
 import android.webkit.JsResult
 import android.webkit.RenderProcessGoneDetail
+import android.webkit.SslErrorHandler
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -54,6 +57,9 @@ class EarthWebViewManager(
     private var pendingJsResult: JsResult? = null
     private var customViewCallback: WebChromeClient.CustomViewCallback? = null
     private var hasLoadedInitialUrl = false
+    private var pendingRandomOnFinish = false
+    private var pendingRevealChromeOnFinish = false
+    private var randomRetryAttempts = 0
 
     private val _isLoading = MutableStateFlow(true)
     val isLoading: StateFlow<Boolean> = _isLoading.asStateFlow()
@@ -75,6 +81,9 @@ class EarthWebViewManager(
 
     private val _canGoBackInWebView = MutableStateFlow(false)
     val canGoBackInWebView: StateFlow<Boolean> = _canGoBackInWebView.asStateFlow()
+
+    private val _isRawChromeVisible = MutableStateFlow(false)
+    val isRawChromeVisible: StateFlow<Boolean> = _isRawChromeVisible.asStateFlow()
 
     private val timeoutRunnable = Runnable {
         if (_isLoading.value) {
@@ -145,7 +154,7 @@ class EarthWebViewManager(
         target.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
-            databaseEnabled = true
+            databaseEnabled = false
             javaScriptCanOpenWindowsAutomatically = false
             setSupportMultipleWindows(false)
             loadWithOverviewMode = true
@@ -156,6 +165,13 @@ class EarthWebViewManager(
             mediaPlaybackRequiresUserGesture = false
             allowFileAccess = false
             allowContentAccess = false
+            @Suppress("DEPRECATION")
+            allowFileAccessFromFileURLs = false
+            @Suppress("DEPRECATION")
+            allowUniversalAccessFromFileURLs = false
+            @Suppress("DEPRECATION")
+            saveFormData = false
+            safeBrowsingEnabled = true
             mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
             cacheMode = WebSettings.LOAD_DEFAULT
             userAgentString = "$userAgentString EarthExplorerAndroid/1.0"
@@ -175,6 +191,7 @@ class EarthWebViewManager(
 
         override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
             super.onPageStarted(view, url, favicon)
+            cancelPendingJsDialog()
             _error.value = null
             _isLoading.value = true
             _progress.value = 10
@@ -191,18 +208,29 @@ class EarthWebViewManager(
             if (!url.isNullOrBlank()) {
                 _snapshot.value = _snapshot.value.copy(pageUrl = url)
             }
-            injectCleanChrome()
+            if (pendingRevealChromeOnFinish) {
+                pendingRevealChromeOnFinish = false
+                revealWebChrome()
+            } else if (!_isRawChromeVisible.value) {
+                injectCleanChrome()
+            }
             refreshSnapshot(recordVisit = true)
+            if (pendingRandomOnFinish) {
+                pendingRandomOnFinish = false
+                mainHandler.postDelayed({ triggerRandom(isRetry = true) }, 900L)
+            }
             // Schedule follow-up chrome hiding + snapshots as Street View finishes initializing
-            mainHandler.postDelayed({ injectCleanChrome() }, 400L)
             mainHandler.postDelayed({
-                injectCleanChrome()
-                refreshSnapshot(recordVisit = true)
-            }, 1200L)
+                if (!_isRawChromeVisible.value) injectCleanChrome()
+            }, 800L)
             mainHandler.postDelayed({
-                injectCleanChrome()
+                if (!_isRawChromeVisible.value) injectCleanChrome()
                 refreshSnapshot(recordVisit = true)
-            }, 2500L)
+            }, 1800L)
+            mainHandler.postDelayed({
+                if (!_isRawChromeVisible.value) injectCleanChrome()
+                refreshSnapshot(recordVisit = true)
+            }, 3200L)
         }
 
         override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
@@ -254,9 +282,25 @@ class EarthWebViewManager(
             }
         }
 
+        override fun onReceivedSslError(
+            view: WebView?,
+            handler: SslErrorHandler?,
+            error: SslError?
+        ) {
+            handler?.cancel()
+            cancelTimeout()
+            _isLoading.value = false
+            _error.value = ExplorerError.PageLoadFailed("Secure connection failed (certificate error).")
+        }
+
         override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean {
             cancelTimeout()
             stopPolling()
+            mainHandler.removeCallbacksAndMessages(null)
+            cancelPendingJsDialog()
+            randomRetryAttempts = 0
+            pendingRandomOnFinish = false
+            pendingRevealChromeOnFinish = false
             _isLoading.value = false
             _customFullscreenView.value = null
             _error.value = ExplorerError.RendererTerminated
@@ -275,12 +319,10 @@ class EarthWebViewManager(
         override fun onProgressChanged(view: WebView?, newProgress: Int) {
             super.onProgressChanged(view, newProgress)
             _progress.value = newProgress
-            if (newProgress >= 35) {
-                injectCleanChrome()
-            }
             if (newProgress >= 95 && _isLoading.value) {
                 _isLoading.value = false
                 cancelTimeout()
+                injectCleanChrome()
             }
         }
 
@@ -328,6 +370,24 @@ class EarthWebViewManager(
             )
             return true
         }
+
+        override fun onJsPrompt(
+            view: WebView?,
+            url: String?,
+            message: String?,
+            defaultValue: String?,
+            result: JsPromptResult?
+        ): Boolean {
+            // Cancel unexpected JS prompts so embedded web content cannot block interaction
+            result?.cancel()
+            return true
+        }
+    }
+
+    private fun cancelPendingJsDialog() {
+        pendingJsResult?.cancel()
+        pendingJsResult = null
+        _jsDialog.value = null
     }
 
     fun resolveJsDialog(confirmed: Boolean) {
@@ -370,6 +430,8 @@ class EarthWebViewManager(
     }
 
     fun reload() {
+        randomRetryAttempts = 0
+        pendingRandomOnFinish = false
         if (!isNetworkAvailable()) {
             _isLoading.value = false
             _error.value = ExplorerError.NoInternet
@@ -394,9 +456,10 @@ class EarthWebViewManager(
         }
     }
 
-    fun triggerRandom() {
+    fun triggerRandom(isRetry: Boolean = false) {
         val target = webView
         if (target == null) {
+            pendingRandomOnFinish = true
             reload()
             return
         }
@@ -404,17 +467,57 @@ class EarthWebViewManager(
             _error.value = ExplorerError.NoInternet
             return
         }
+        if (!isRetry) {
+            randomRetryAttempts = 0
+        }
         target.evaluateJavascript(MapCrunchScripts.TRIGGER_RANDOM) { raw ->
             when (raw?.trim('"')) {
                 "clicked" -> {
+                    randomRetryAttempts = 0
+                    pendingRandomOnFinish = false
                     _snapshot.value = _snapshot.value.copy(isBusy = true)
-                    mainHandler.postDelayed({ refreshSnapshot(recordVisit = true) }, 1400L)
-                    mainHandler.postDelayed({ refreshSnapshot(recordVisit = true) }, 3200L)
+                    mainHandler.postDelayed({
+                        injectCleanChrome()
+                        refreshSnapshot(recordVisit = true)
+                    }, 1400L)
+                    mainHandler.postDelayed({
+                        injectCleanChrome()
+                        refreshSnapshot(recordVisit = true)
+                    }, 3200L)
                 }
-                "busy" -> onFallbackNotice("Finding a new Street View location…")
+                "busy" -> {
+                    randomRetryAttempts = 0
+                    onFallbackNotice("Finding a new Street View location…")
+                }
+                "no_pano", "unavailable", "null", null -> {
+                    when (randomRetryAttempts) {
+                        0 -> {
+                            // First miss: page may still be finishing async init — retry silently
+                            randomRetryAttempts = 1
+                            _snapshot.value = _snapshot.value.copy(isBusy = true)
+                            mainHandler.postDelayed({ triggerRandom(isRetry = true) }, 850L)
+                        }
+                        1 -> {
+                            // Second miss: reload fresh MapCrunch home cleanly and auto-trigger random once ready
+                            randomRetryAttempts = 2
+                            pendingRandomOnFinish = true
+                            _snapshot.value = _snapshot.value.copy(isBusy = true)
+                            onFallbackNotice("Reloading Street View…")
+                            loadUrl(MapCrunchUrlValidator.HOME_URL)
+                        }
+                        else -> {
+                            // Final fallback: reveal raw website controls so user is never trapped on a hidden button
+                            randomRetryAttempts = 0
+                            pendingRandomOnFinish = false
+                            _snapshot.value = _snapshot.value.copy(isBusy = false)
+                            revealWebChrome()
+                            onFallbackNotice("Showing MapCrunch controls — tap Go! to continue.")
+                        }
+                    }
+                }
                 else -> {
-                    onFallbackNotice("Use the website's Go! button to pick a random location.")
-                    toggleSiteOptions()
+                    revealWebChrome()
+                    onFallbackNotice("Showing MapCrunch controls — tap Go! to continue.")
                 }
             }
         }
@@ -447,12 +550,42 @@ class EarthWebViewManager(
     fun toggleSiteOptions() {
         webView?.evaluateJavascript(MapCrunchScripts.TOGGLE_SITE_OPTIONS_WITH_OVERLAY) { raw ->
             if (raw?.trim('"') != "clicked") {
-                onFallbackNotice("MapCrunch options are still loading.")
+                revealWebChrome()
+                onFallbackNotice("Showing MapCrunch controls.")
             }
         }
     }
 
+    fun revealWebChrome() {
+        _isRawChromeVisible.value = true
+        webView?.evaluateJavascript(MapCrunchScripts.REVEAL_WEB_CHROME, null)
+    }
+
+    fun restoreCleanChrome() {
+        _isRawChromeVisible.value = false
+        webView?.evaluateJavascript(MapCrunchScripts.RESTORE_CLEAN_CHROME) {
+            injectCleanChrome()
+        }
+    }
+
+    fun toggleRawChrome(): Boolean {
+        return if (_isRawChromeVisible.value) {
+            restoreCleanChrome()
+            false
+        } else {
+            revealWebChrome()
+            true
+        }
+    }
+
+    fun reloadAndRevealSiteControls() {
+        pendingRevealChromeOnFinish = true
+        _isRawChromeVisible.value = true
+        reload()
+    }
+
     fun injectCleanChrome() {
+        if (_isRawChromeVisible.value) return
         val target = webView ?: return
         val currentUrl = target.url.orEmpty()
         val host = runCatching { Uri.parse(currentUrl).host }.getOrNull()
@@ -489,8 +622,14 @@ class EarthWebViewManager(
             when (raw?.trim('"')) {
                 "clicked" -> {
                     _snapshot.value = _snapshot.value.copy(isBusy = true)
-                    mainHandler.postDelayed({ refreshSnapshot(recordVisit = true) }, 1600L)
-                    mainHandler.postDelayed({ refreshSnapshot(recordVisit = true) }, 3400L)
+                    mainHandler.postDelayed({
+                        if (!_isRawChromeVisible.value) injectCleanChrome()
+                        refreshSnapshot(recordVisit = true)
+                    }, 1600L)
+                    mainHandler.postDelayed({
+                        if (!_isRawChromeVisible.value) injectCleanChrome()
+                        refreshSnapshot(recordVisit = true)
+                    }, 3400L)
                 }
                 "selected" -> refreshSnapshot()
                 else -> {
@@ -671,6 +810,12 @@ class EarthWebViewManager(
     }
 
     fun clearBrowsingData() {
+        cancelPendingJsDialog()
+        hideCustomFullscreenView()
+        randomRetryAttempts = 0
+        pendingRandomOnFinish = false
+        pendingRevealChromeOnFinish = false
+        _isRawChromeVisible.value = false
         runCatching {
             CookieManager.getInstance().removeAllCookies(null)
             CookieManager.getInstance().flush()
@@ -692,8 +837,8 @@ class EarthWebViewManager(
     fun destroy() {
         cancelTimeout()
         stopPolling()
-        pendingJsResult?.cancel()
-        pendingJsResult = null
+        mainHandler.removeCallbacksAndMessages(null)
+        cancelPendingJsDialog()
         customViewCallback?.onCustomViewHidden()
         customViewCallback = null
         _customFullscreenView.value = null

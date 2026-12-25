@@ -72,6 +72,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.earthexplorer.app.data.CountryCatalog
@@ -158,6 +159,7 @@ fun AiGuideSheet(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Row(
+                        modifier = Modifier.weight(1f),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
@@ -177,11 +179,13 @@ fun AiGuideSheet(
                                 modifier = Modifier.size(20.dp)
                             )
                         }
-                        Column {
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = "AI Location Guide",
                                 style = MaterialTheme.typography.titleMedium,
-                                color = TextPrimary
+                                color = TextPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                             Text(
                                 text = if (config.isConfigured) {
@@ -191,7 +195,8 @@ fun AiGuideSheet(
                                 },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = TextSecondary,
-                                maxLines = 1
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -270,7 +275,11 @@ fun AiGuideSheet(
             item {
                 MetadataSummaryCard(
                     metadata = metadata,
-                    onOpenInMaps = openInMaps
+                    onOpenInMaps = openInMaps,
+                    onCopyCoordinates = { coords ->
+                        clipboard.setText(AnnotatedString(coords))
+                        onErrorNotice("Coordinates copied: $coords")
+                    }
                 )
             }
 
@@ -462,7 +471,8 @@ fun AiGuideSheet(
 @Composable
 private fun MetadataSummaryCard(
     metadata: ViewMetadata,
-    onOpenInMaps: (() -> Unit)?
+    onOpenInMaps: (() -> Unit)?,
+    onCopyCoordinates: (String) -> Unit
 ) {
     Column(
         modifier = Modifier
@@ -553,7 +563,8 @@ private fun MetadataSummaryCard(
                 MetadataBadge(
                     icon = Icons.Rounded.MyLocation,
                     label = coords,
-                    highlight = true
+                    highlight = true,
+                    onClick = { onCopyCoordinates(coords) }
                 )
             }
             if (metadata.heading != null || metadata.pitch != null) {
@@ -601,7 +612,8 @@ private fun MetadataSummaryCard(
 private fun MetadataBadge(
     icon: ImageVector,
     label: String,
-    highlight: Boolean
+    highlight: Boolean,
+    onClick: (() -> Unit)? = null
 ) {
     Row(
         modifier = Modifier
@@ -611,6 +623,9 @@ private fun MetadataBadge(
                 1.dp,
                 if (highlight) AuroraTeal.copy(alpha = 0.35f) else GlassBorder,
                 RoundedCornerShape(10.dp)
+            )
+            .then(
+                if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier
             )
             .padding(horizontal = 9.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically,

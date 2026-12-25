@@ -84,25 +84,66 @@ object MapCrunchScripts {
     """
 
     /**
-     * Triggers MapCrunch's native Go! random-location button (#go-button).
-     * Returns "clicked", "busy", or "unavailable".
+     * Triggers MapCrunch's native Go! random-location button using multiple safe strategies
+     * (direct click, jQuery trigger, synthetic MouseEvent, and text/selector fallback).
+     * Returns "clicked", "busy", "no_pano", or "unavailable".
      */
     const val TRIGGER_RANDOM: String = """
         (function() {
             try {
-                var goBtn = document.getElementById('go-button');
-                var busyBtn = document.getElementById('busy-button');
                 var isVisible = function(el) {
                     if (!el) return false;
                     var s = window.getComputedStyle(el);
                     return s && s.display !== 'none' && s.visibility !== 'hidden';
                 };
+                var busyBtn = document.getElementById('busy-button');
                 if (busyBtn && isVisible(busyBtn)) {
                     return 'busy';
                 }
+
+                var findGoButton = function() {
+                    var direct = document.getElementById('go-button')
+                        || document.querySelector('#go, .go-button, [id*="go-button"], [data-action="go"], [data-testid*="go"]');
+                    if (direct) return direct;
+
+                    var candidates = document.querySelectorAll('a, button, input[type="button"], input[type="submit"], div[role="button"]');
+                    for (var i = 0; i < candidates.length; i++) {
+                        var el = candidates[i];
+                        var raw = ((el.textContent || el.value || '') + '').trim().toLowerCase();
+                        if (raw === 'go!' || raw === 'go' || raw === 'random') {
+                            return el;
+                        }
+                    }
+                    return null;
+                };
+
+                var goBtn = findGoButton();
                 if (goBtn) {
-                    goBtn.click();
-                    return 'clicked';
+                    var clicked = false;
+                    try {
+                        if (typeof goBtn.click === 'function') {
+                            goBtn.click();
+                            clicked = true;
+                        }
+                    } catch (e) {}
+                    if (!clicked) {
+                        try {
+                            goBtn.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window }));
+                            clicked = true;
+                        } catch (e) {}
+                    }
+                    if (!clicked && window.jQuery) {
+                        try {
+                            window.jQuery(goBtn).trigger('click');
+                            clicked = true;
+                        } catch (e) {}
+                    }
+                    if (clicked) return 'clicked';
+                }
+
+                var pano = document.getElementById('pano');
+                if (!pano || !pano.querySelector('.gm-style')) {
+                    return 'no_pano';
                 }
                 return 'unavailable';
             } catch (err) {
@@ -386,41 +427,65 @@ object MapCrunchScripts {
     """
 
     /**
-     * Injects a stylesheet + DOM walker that keeps #pano full-bleed edge-to-edge and hides
-     * every MapCrunch top/bottom bar, logo, social icon, and overlay sibling via
-     * opacity:0 + clip-path:inset(100%) + pointer-events:none (NOT display:none), so:
-     *  - The unobstructed panorama fills 100% of the screen behind native icons with no cropping
-     *    and no added background box.
-     *  - All MapCrunch controls (#go-button, #busy-button, #prevnext, #address, #link, #countrylist)
-     *    remain in the DOM, clickable via JS, and measurable by offsetParent/display checks.
-     *  - Site Options pops back above #pano cleanly when explicitly toggled.
+     * Injects a safe stylesheet + debounced DOM walker that keeps #pano full-bleed edge-to-edge
+     * and hides MapCrunch's duplicate translucent bars using opacity:0 + pointer-events:none +
+     * z-index:-1 (NO clip-path, NO display:none, NO touching dialogs/consent overlays/iframes).
+     * Waits until #pano and a primary control (#go-button or .gm-style) are present before hiding
+     * anything so initial page loading or verification screens are never accidentally obscured.
      */
     const val INJECT_CLEAN_CHROME: String = """
         (function() {
             try {
+                if (window.__eeRevealRawChrome) return 'bypassed';
+
                 var styleId = 'ee-clean-chrome-style';
                 var existing = document.getElementById(styleId);
                 if (!existing) {
                     existing = document.createElement('style');
                     existing.id = styleId;
                     existing.textContent = [
-                        'html, body { margin: 0 !important; padding: 0 !important; overflow: hidden !important; background: transparent !important; width: 100% !important; height: 100% !important; }',
-                        '.ee-pano-host { z-index: auto !important; transform: none !important; filter: none !important; perspective: none !important; overflow: visible !important; }',
-                        '#pano { position: fixed !important; inset: 0 !important; top: 0 !important; left: 0 !important; right: 0 !important; bottom: 0 !important; width: 100vw !important; height: 100vh !important; margin: 0 !important; padding: 0 !important; z-index: 50 !important; }',
-                        '.ee-hidden-chrome { opacity: 0 !important; pointer-events: none !important; z-index: -1 !important; clip-path: inset(100%) !important; }',
-                        'body.ee-options-open .ee-options-ancestor { opacity: 1 !important; pointer-events: auto !important; z-index: 99990 !important; clip-path: none !important; }',
-                        'body.ee-options-open #options, body.ee-options-open #options-menu, body.ee-options-open #options-panel { position: fixed !important; top: 88px !important; left: 12px !important; right: 12px !important; max-height: 68vh !important; overflow-y: auto !important; z-index: 99995 !important; opacity: 1 !important; pointer-events: auto !important; clip-path: none !important; box-shadow: 0 18px 42px rgba(0,0,0,0.65) !important; border-radius: 16px !important; }',
-                        '#pano .gm-bundled-control-on-bottom { margin-bottom: var(--ee-bottom-offset, 200px) !important; margin-right: 10px !important; transition: margin-bottom 220ms ease !important; }',
+                        'html, body { margin: 0 !important; padding: 0 !important; overflow: hidden !important; background: #000 !important; width: 100% !important; height: 100% !important; }',
+                        'body.ee-chrome-active .ee-pano-host { z-index: auto !important; transform: none !important; filter: none !important; perspective: none !important; overflow: visible !important; }',
+                        'body.ee-chrome-active #pano { position: fixed !important; inset: 0 !important; top: 0 !important; left: 0 !important; right: 0 !important; bottom: 0 !important; width: 100vw !important; height: 100vh !important; margin: 0 !important; padding: 0 !important; z-index: 40 !important; }',
+                        'body.ee-chrome-active .ee-hidden-chrome { opacity: 0 !important; pointer-events: none !important; z-index: -1 !important; }',
+                        'body.ee-chrome-active.ee-options-open .ee-options-ancestor { opacity: 1 !important; pointer-events: auto !important; z-index: 99990 !important; }',
+                        'body.ee-chrome-active.ee-options-open #options, body.ee-chrome-active.ee-options-open #options-menu, body.ee-chrome-active.ee-options-open #options-panel { position: fixed !important; top: 88px !important; left: 12px !important; right: 12px !important; max-height: 68vh !important; overflow-y: auto !important; z-index: 99995 !important; opacity: 1 !important; pointer-events: auto !important; box-shadow: 0 18px 42px rgba(0,0,0,0.65) !important; border-radius: 16px !important; }',
+                        '#pano .gm-bundled-control-on-bottom { margin-bottom: var(--ee-bottom-offset, 210px) !important; margin-right: 10px !important; transition: margin-bottom 220ms ease !important; }',
                         '#pano .gmnoprint.gm-style-cc, #pano .gm-style-cc { margin-bottom: var(--ee-cc-offset, 0px) !important; }',
                         '#pano a[href^="https://maps.google.com/maps"] { margin-bottom: var(--ee-cc-offset, 0px) !important; }'
                     ].join('\n');
                     (document.head || document.documentElement).appendChild(existing);
                 }
 
+                var isProtectedOverlay = function(el) {
+                    if (!el || !el.tagName) return false;
+                    var tag = el.tagName.toUpperCase();
+                    if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'IFRAME') return true;
+                    var role = (el.getAttribute && el.getAttribute('role')) || '';
+                    if (role === 'dialog' || role === 'alertdialog') return true;
+                    var meta = ((el.id || '') + ' ' + (typeof el.className === 'string' ? el.className : '')).toLowerCase();
+                    return meta.indexOf('consent') !== -1
+                        || meta.indexOf('cookie') !== -1
+                        || meta.indexOf('captcha') !== -1
+                        || meta.indexOf('challenge') !== -1
+                        || meta.indexOf('cf-') !== -1;
+                };
+
                 window.__eeApplyCleanChrome = function() {
                     try {
+                        if (window.__eeRevealRawChrome || !document.body) return 'bypassed';
                         var pano = document.getElementById('pano');
-                        if (!pano || !document.body) return;
+                        var goBtn = document.getElementById('go-button') || document.querySelector('#go, .go-button');
+                        var hasGmStyle = !!(pano && pano.querySelector('.gm-style'));
+
+                        // Do NOT hide page chrome until MapCrunch actually has #pano and either #go-button or Street View ready
+                        if (!pano || (!goBtn && !hasGmStyle)) {
+                            document.body.classList.remove('ee-chrome-active');
+                            return 'waiting';
+                        }
+
+                        document.body.classList.add('ee-chrome-active');
+
                         var optionsOpen = document.body.classList.contains('ee-options-open');
                         var optEl = optionsOpen
                             ? (document.getElementById('options') || document.getElementById('options-menu') || document.getElementById('options-panel'))
@@ -452,11 +517,12 @@ object MapCrunchScripts {
                             var siblings = parent.children;
                             for (var i = 0; i < siblings.length; i++) {
                                 var sib = siblings[i];
-                                if (sib === curr) continue;
-                                if (sib.id === styleId || sib.tagName === 'SCRIPT' || sib.tagName === 'STYLE') continue;
-                                if (optionsOpen && optAncestors.indexOf(sib) !== -1) {
+                                if (sib === curr || sib.id === styleId) continue;
+                                if (isProtectedOverlay(sib)) {
                                     sib.classList.remove('ee-hidden-chrome');
-                                } else if (optionsOpen && optEl && sib.contains(optEl)) {
+                                    continue;
+                                }
+                                if (optionsOpen && (optAncestors.indexOf(sib) !== -1 || (optEl && sib.contains(optEl)))) {
                                     sib.classList.remove('ee-hidden-chrome');
                                 } else {
                                     sib.classList.add('ee-hidden-chrome');
@@ -464,21 +530,73 @@ object MapCrunchScripts {
                             }
                             curr = parent;
                         }
-                    } catch (innerErr) {}
+                        return 'ok';
+                    } catch (innerErr) {
+                        return 'error';
+                    }
                 };
 
                 if (!document.documentElement.style.getPropertyValue('--ee-bottom-offset')) {
                     document.documentElement.style.setProperty('--ee-bottom-offset', '210px');
                 }
                 document.documentElement.style.setProperty('--ee-cc-offset', '0px');
-                window.__eeApplyCleanChrome();
+                var status = window.__eeApplyCleanChrome();
 
                 if (!window.__eeChromeObserver && document.body && typeof MutationObserver !== 'undefined') {
                     window.__eeChromeObserver = new MutationObserver(function() {
-                        if (window.__eeApplyCleanChrome) window.__eeApplyCleanChrome();
+                        if (window.__eeRevealRawChrome) return;
+                        clearTimeout(window.__eeChromeTimer);
+                        window.__eeChromeTimer = setTimeout(function() {
+                            if (window.__eeApplyCleanChrome) window.__eeApplyCleanChrome();
+                        }, 180);
                     });
                     window.__eeChromeObserver.observe(document.body, { childList: true });
                 }
+                return status;
+            } catch (err) {
+                return 'error';
+            }
+        })();
+    """
+
+    /**
+     * Restores the raw MapCrunch website UI as a safe escape hatch if automated controls
+     * are unavailable or the user wants to view the site's own options/verification UI.
+     */
+    const val REVEAL_WEB_CHROME: String = """
+        (function() {
+            try {
+                window.__eeRevealRawChrome = true;
+                if (window.__eeChromeObserver) {
+                    window.__eeChromeObserver.disconnect();
+                    window.__eeChromeObserver = null;
+                }
+                if (document.body) {
+                    document.body.classList.remove('ee-chrome-active');
+                    document.body.classList.remove('ee-options-open');
+                }
+                var hidden = document.querySelectorAll('.ee-hidden-chrome');
+                for (var i = 0; i < hidden.length; i++) {
+                    hidden[i].classList.remove('ee-hidden-chrome');
+                }
+                var hosts = document.querySelectorAll('.ee-pano-host');
+                for (var j = 0; j < hosts.length; j++) {
+                    hosts[j].classList.remove('ee-pano-host');
+                }
+                return 'ok';
+            } catch (err) {
+                return 'error';
+            }
+        })();
+    """
+
+    /**
+     * Re-enables clean full-bleed chrome after the user previously revealed raw controls.
+     */
+    const val RESTORE_CLEAN_CHROME: String = """
+        (function() {
+            try {
+                window.__eeRevealRawChrome = false;
                 return 'ok';
             } catch (err) {
                 return 'error';

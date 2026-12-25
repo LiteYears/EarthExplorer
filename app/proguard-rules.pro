@@ -36,6 +36,8 @@
 -keep public class com.earthexplorer.app.history.HistoryViewModel { *; }
 -keep public class com.earthexplorer.app.settings.SettingsViewModel { *; }
 -keep public class com.earthexplorer.app.domain.model.** { *; }
+-keep class com.earthexplorer.app.storage.SecureKeyStore { *; }
+-keep class com.earthexplorer.app.storage.BackupCodec { *; }
 
 # Suppress optional transitive warnings
 -dontwarn org.slf4j.**
